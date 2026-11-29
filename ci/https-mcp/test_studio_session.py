@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import Mock
 from studio_session import StudioSession
+from place_open import PlaceOpener, resolve_target, cloud_root_from_response
 
 def entry(name):
     return {"name":name,"inputSchema":{"type":"object"}}
@@ -65,6 +66,53 @@ class SessionTests(unittest.TestCase):
         with StudioSession(["stub"],child_factory=FakeChild) as s:
             s.child.records=[record(persistedToCloud=True)]
             self.assertFalse(s.verify()["verified"])
+
+class PlaceOpeningTests(unittest.TestCase):
+    def setup_session(self):
+        launcher=Mock()
+        opener=PlaceOpener(launcher=launcher,root_lookup=lambda u:"222")
+        return StudioSession(["stub"],child_factory=FakeChild,allow_place_open=True,place_opener=opener),launcher
+    def cloud(self,**kw):
+        return {"id":"cloud-id","name":"Chosen place","persistedToCloud":True,"placeId":222,"universeId":111,"mode":"Edit",**kw}
+    def test_explicit_place_open_and_exact_read_target(self):
+        session,launcher=self.setup_session()
+        with session as s:
+            result=s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})["structuredContent"]
+            self.assertEqual(result["status"],"opening")
+            launcher.assert_called_once_with(("111","222"))
+            s.child.records.extend([self.cloud(),self.cloud(id="unrelated",placeId=333)])
+            status=s.invoke("get_open_place_status",{})["structuredContent"]
+            self.assertEqual(status["studio_id"],"cloud-id")
+            self.assertEqual(status["status"],"opened")
+            records=s.invoke("list_roblox_studios",{})["structuredContent"]["studios"]
+            self.assertEqual([r["id"] for r in records],["local-fixture-id","cloud-id"])
+            s.invoke("get_studio_state",{"studio_id":"cloud-id"})
+            for name in ("multi_edit","open_cloud_invoke","execute_luau"):
+                with self.assertRaises(ValueError):s.invoke(name,{"studio_id":"cloud-id"})
+            with self.assertRaises(ValueError):s.invoke("get_studio_state",{"studio_id":"unrelated"})
+    def test_never_launch_twice_and_never_accept_wrong_place(self):
+        session,launcher=self.setup_session()
+        with session as s:
+            args={"universe_id":"111"}
+            s.invoke("open_studio_place",args)
+            s.child.records.append(self.cloud(universeId=999))
+            self.assertEqual(s.invoke("open_studio_place",args)["structuredContent"]["status"],"opening")
+            with self.assertRaises(RuntimeError):s.invoke("open_studio_place",{"universe_id":"333","place_id":"444"})
+            launcher.assert_called_once()
+            s.child.records=[record(),self.cloud(),self.cloud(id="duplicate")]
+            self.assertNotEqual(s.invoke("get_open_place_status",{})["structuredContent"]["status"],"opened")
+    def test_denies_bad_identifiers_and_extra_arguments(self):
+        for args in ({"universe_id":"--task"},{"universe_id":"0"},{"universe_id":True},{"universe_id":"111","place_id":"222;cmd"},{"universe_id":"111","command":"x"}):
+            with self.assertRaises(ValueError):resolve_target(args,lambda u:"222")
+    def test_private_root_parser_requires_exact_success(self):
+        body={"path":"universes/111","rootPlace":"universes/111/places/222"}
+        good={"structuredContent":{"statusCode":200,"body":body}}
+        self.assertEqual(cloud_root_from_response(good,"111"),"222")
+        for bad in ({"structuredContent":{"statusCode":403,"body":body}},{"structuredContent":{"statusCode":200,"body":{**body,"rootPlace":"universes/999/places/222"}}},{"structuredContent":{"statusCode":200,"body":{**body,"path":"universes/999"}}},{"isError":True,"structuredContent":good["structuredContent"]}):
+            with self.assertRaises(ValueError):cloud_root_from_response(bad,"111")
+    def test_local_edit_sessions_cannot_open_cloud(self):
+        with StudioSession(["stub"],child_factory=FakeChild,allow_local_edits=True,allow_place_open=True) as s:
+            with self.assertRaises(ValueError):s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
