@@ -102,27 +102,56 @@ def verified_cloud_record(payload,target):
         return None
     return r
 
+def official_install_path(path,roots):
+    """Require a version directory immediately below an approved Roblox root."""
+    for root in roots:
+        try:rel=path.relative_to(root)
+        except ValueError:continue
+        if len(rel.parts)==2 and rel.parts[0].casefold().startswith("version-") and path.name.casefold()=="robloxstudiobeta.exe":
+            return True
+    return False
+
 def studio_executable():
     if os.name!="nt" or os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RUNNER_OS")!="Windows":
         raise RuntimeError("GitHub-hosted Windows required")
     import psutil
-    root=(Path(os.environ["LOCALAPPDATA"])/"Roblox"/"Versions").resolve(strict=True)
+    # The signed installer supports both per-user and machine-wide installs.
+    roots=[]
+    for key in ("LOCALAPPDATA","ProgramFiles","ProgramFiles(x86)"):
+        base=os.getenv(key)
+        if not base:continue
+        try:roots.append((Path(base)/"Roblox"/"Versions").resolve(strict=True))
+        except OSError:continue
+    try:pinned=Path(os.environ["STUDIO_EXE"]).resolve(strict=True)
+    except (KeyError,OSError):
+        print("RS_PLACE_LAUNCH_PINNED_EXE_UNAVAILABLE",flush=True)
+        raise RuntimeError("validated installer path unavailable") from None
+    if not official_install_path(pinned,roots) or not pinned.is_file():
+        print("RS_PLACE_LAUNCH_PINNED_EXE_DENIED",flush=True)
+        raise RuntimeError("validated installer path denied")
     found=set()
     for proc in psutil.process_iter(["name","exe"]):
         try:
             if (proc.info["name"] or "").casefold()!="robloxstudiobeta.exe":continue
             p=Path(proc.info["exe"]).resolve(strict=True)
-            rel=p.relative_to(root)
-            if len(rel.parts)==2 and rel.parts[0].casefold().startswith("version-") and p.name.casefold()=="robloxstudiobeta.exe" and p.is_file():
+            if official_install_path(p,roots) and p.is_file():
                 found.add(p)
         except (OSError,ValueError,TypeError,psutil.Error):continue
-    if len(found)!=1:raise RuntimeError("unique running official Studio executable unavailable")
-    return next(iter(found))
+    if found!={pinned}:
+        print("RS_PLACE_LAUNCH_RUNNING_EXE_MISMATCH",flush=True)
+        raise RuntimeError("running official Studio does not match validated installer path")
+    print("RS_PLACE_LAUNCH_EXE_VERIFIED",flush=True)
+    return pinned
 
 def launch_place(target):
     universe,place=map(exact_id,target)
     exe=studio_executable()
-    subprocess.Popen([str(exe),"--task","EditPlace","--placeId",place,"--universeId",universe],cwd=str(exe.parent),env=safe_env(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,shell=False)
+    try:
+        subprocess.Popen([str(exe),"--task","EditPlace","--placeId",place,"--universeId",universe],cwd=str(exe.parent),env=safe_env(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,shell=False)
+    except OSError:
+        print("RS_PLACE_LAUNCH_PROCESS_FAILED",flush=True)
+        raise RuntimeError("Studio process launch failed") from None
+    print("RS_PLACE_LAUNCH_PROCESS_STARTED",flush=True)
 
 class PlaceOpener:
     def __init__(self,launcher=launch_place,root_lookup=public_root,now=time.monotonic):
