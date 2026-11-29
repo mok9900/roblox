@@ -2,7 +2,8 @@ import json
 import unittest
 from unittest.mock import Mock
 from studio_session import StudioSession
-from place_open import PlaceOpener, resolve_target, cloud_root_from_response
+from place_open import PlaceOpener, resolve_target, cloud_root_from_response, official_install_path
+from pathlib import PureWindowsPath
 
 def entry(name):
     return {"name":name,"inputSchema":{"type":"object"}}
@@ -113,6 +114,14 @@ class PlaceOpeningTests(unittest.TestCase):
     def test_local_edit_sessions_cannot_open_cloud(self):
         with StudioSession(["stub"],child_factory=FakeChild,allow_local_edits=True,allow_place_open=True) as s:
             with self.assertRaises(ValueError):s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
+
+class OfficialInstallPathTests(unittest.TestCase):
+    def test_per_user_and_machine_roots(self):
+        roots=[PureWindowsPath(r"C:\Users\runner\AppData\Local\Roblox\Versions"),PureWindowsPath(r"C:\Program Files\Roblox\Versions"),PureWindowsPath(r"C:\Program Files (x86)\Roblox\Versions")]
+        for root in roots:
+            self.assertTrue(official_install_path(root/"version-abc"/"RobloxStudioBeta.exe",roots))
+        for invalid in (roots[0]/"other"/"RobloxStudioBeta.exe",roots[0]/"version-abc"/"nested"/"RobloxStudioBeta.exe",roots[0]/"version-abc"/"other.exe",PureWindowsPath(r"C:\Temp\version-abc\RobloxStudioBeta.exe")):
+            self.assertFalse(official_install_path(invalid,roots))
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
