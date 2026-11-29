@@ -13,7 +13,7 @@ concurrency:
 jobs:
   launch:
     if: >-
-      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify RS v2 with direct UIA input activation'
+      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify RS v8 owner selected universe 10754452512'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -29,5 +29,5 @@ jobs:
             echo "RS_V2_SMOKE_ALREADY_ACTIVE"
             exit 0
           fi
-          printf '%s' '{"ref":"main","inputs":{"windows_runner":"windows-2022","dev_hours":"1","dev_allow_local_edits":"false","dev_session_id":"","dev_session_end":"","dev_hop":"0"}}' | gh api --method POST "$endpoint/dispatches" --input -
+          printf '%s' '{"ref":"main","inputs":{"windows_runner":"windows-2022","dev_hours":"1","dev_allow_local_edits":"false","dev_session_id":"","dev_session_end":"","dev_hop":"0","dev_smoke_universe":"10754452512","dev_smoke_place":""}}' | gh api --method POST "$endpoint/dispatches" --input -
           echo "RS_V2_SMOKE_DISPATCH_ACCEPTED"
