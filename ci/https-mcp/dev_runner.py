@@ -11,6 +11,7 @@ import urllib.request
 import uuid
 from runner import Runner, OPENER, hosted_only
 from studio_session import StudioSession
+from place_open import exact_id
 
 WORKFLOW="https://api.github.com/repos/mok9900/roblox/actions/workflows/roblox-workers-relay-dev.yml/dispatches"
 OVERLAP_MS=1800000
@@ -75,6 +76,41 @@ def execute(job,session):
         result=mcp_error("Official Studio request failed or target unavailable. Do not replay edits automatically.")
     return {"request_id":rid,"generation":job["generation"],"result":result}
 
+def smoke_target(universe,place,hop,edits,hours):
+    if not universe and not place:return None
+    if not universe or hop!=0 or edits or hours!=1:
+        raise ValueError("place smoke requires one initial read-only hour")
+    target={"universe_id":exact_id(universe)}
+    if place:target["place_id"]=exact_id(place)
+    return target
+
+def smoke_place(session,target,now=time.monotonic,sleep=time.sleep):
+    """One explicit launch, bounded observation, and exact native read proof."""
+    try:
+        result=session.invoke("open_studio_place",target)
+    except Exception:
+        return "RS_PLACE_SMOKE_OPEN_FAILED"
+    deadline=now()+100
+    while True:
+        if not isinstance(result,dict) or result.get("isError"):return "RS_PLACE_SMOKE_OPEN_FAILED"
+        value=result.get("structuredContent",{})
+        if not isinstance(value,dict):return "RS_PLACE_SMOKE_NOT_VERIFIED"
+        if value.get("universe_id")!=target["universe_id"] or ("place_id" in target and value.get("place_id")!=target["place_id"]):
+            return "RS_PLACE_SMOKE_ID_MISMATCH"
+        if value.get("status")=="opened":
+            studio_id=value.get("studio_id")
+            if not isinstance(studio_id,str) or not studio_id:return "RS_PLACE_SMOKE_NOT_VERIFIED"
+            try:
+                state=session.invoke("get_studio_state",{"studio_id":studio_id})
+                if not isinstance(state,dict) or state.get("isError") or not isinstance(state.get("content"),list):
+                    return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
+                return "RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED"
+            except Exception:return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
+        if value.get("status")!="opening" or now()>=deadline:return "RS_PLACE_SMOKE_NOT_VERIFIED"
+        sleep(min(5,max(0,deadline-now())))
+        try:result=session.invoke("get_open_place_status",{})
+        except Exception:return "RS_PLACE_SMOKE_NOT_VERIFIED"
+
 def main():
     hosted_only()
     p=argparse.ArgumentParser()
@@ -86,12 +122,17 @@ def main():
     hop=int(os.environ.get("RS_DEV_HOP","") or 0)
     edits=os.environ.get("RS_DEV_ALLOW_EDITS","false").lower()=="true"
     session_plan(hours,sid,end,hop,edits,now_ms())
+    target=smoke_target(os.environ.get("RS_DEV_SMOKE_UNIVERSE",""),os.environ.get("RS_DEV_SMOKE_PLACE",""),hop,edits,hours)
     if args.validate_only:return
     client=Runner()
     with StudioSession(allow_local_edits=edits,allow_place_open=not edits) as session:
         proof=session.verify(startup_wait=60)
         if not proof["verified"]:raise RuntimeError("official fixture unavailable")
         session.invoke("list_roblox_studios",{})
+        if target:
+            print(smoke_place(session,target),flush=True)
+            proof=session.verify()
+            if not proof["verified"]:raise RuntimeError("local fixture unavailable after place smoke")
         plan=session_plan(hours,sid,end,hop,edits,now_ms())
         registration={k:plan[k] for k in ("session_id","session_end","deadline","allow_edits")}
         registration.update(proof=proof,catalog=session.visible_catalog())
