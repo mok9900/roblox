@@ -89,6 +89,30 @@ async function readBody(req) {
 export function validResult(x) {
   return x&&typeof x.verified==="boolean"&&Number.isSafeInteger(x.matching_local_fixtures)&&x.matching_local_fixtures>=0&&x.matching_local_fixtures<=100&&x.verified===(x.matching_local_fixtures===1)&&x.source==="official_studio_mcp";
 }
+// Supplement the existing read-only verification with the active selected-place
+// status. Do not open a place, relay arbitrary arguments, or expose raw metadata.
+export async function attachPlaceStatus(proof,catalog,dev){
+  if(proof?.isError||!Array.isArray(proof?.content)||proof.content.length!==1||proof.content[0]?.type!=="text")return proof;
+  let base;
+  try{base=JSON.parse(proof.content[0].text);}catch{return proof;}
+  if(!validResult(base)||!base.verified||!catalog.some(t=>t.name==="get_open_place_status"))return proof;
+  let selected={status:"unavailable"};
+  try{
+    const r=await dev.fetch("https://relay.internal/development/request",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_open_place_status",arguments:{}})});
+    if(r.ok){
+      const v=await r.json(),p=v.result?.structuredContent;
+      const validId=x=>typeof x==="string"&&/^[1-9][0-9]{0,19}$/.test(x);
+      if(!v.result?.isError&&p?.status==="idle")selected={status:"idle"};
+      else if(!v.result?.isError&&["opening","opened","not_verified"].includes(p?.status)&&validId(p.universe_id)&&validId(p.place_id)){
+        selected={status:p.status,universe_id:p.universe_id,place_id:p.place_id};
+        if(p.status==="opened"){
+          if(typeof p.studio_id!=="string"||!p.studio_id||p.mode?.toLowerCase()!=="edit")selected={status:"unavailable"};
+        }
+      }
+    }
+  }catch{}
+  return {...proof,content:[{type:"text",text:JSON.stringify({...base,selected_place:selected})}]};
+}
 async function rpc(req,env) {
   let m;
   try{m=await readBody(req);}catch{return json({error:"Invalid body"},400);}
@@ -110,9 +134,9 @@ async function rpc(req,env) {
     const d=await dev.fetch("https://relay.internal/development/catalog",{method:"POST"});
     if(d.ok){const c=await d.json();if(Array.isArray(c.tools))catalog=c.tools;}
   }catch{}
-  const listTool={name:"list_studio_tools",description:"List the native tools of the active verified local Studio development session.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true}};
-  const callTool={name:"call_studio_tool",description:"Invoke a discovered native tool on the exact local Studio fixture. Requires the current Studio ID where the native schema requires it. Edits require explicit local-edit session opt-in.",inputSchema:{type:"object",properties:{name:{type:"string"},arguments:{type:"object"}},required:["name","arguments"],additionalProperties:false}};
-  if(m.method==="tools/list")return ok({tools:catalog.length?[TOOL,listTool,callTool,...catalog]:[TOOL]});
+  const listTool={name:"list_studio_tools",description:"List the tools of the active verified Studio development session, including owner-selected place tools when available.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true}};
+  const callTool={name:"call_studio_tool",description:"Invoke a tool in the active verified catalog. Cloud places are read-only; local edits require explicit session opt-in. Requires the current Studio ID where applicable.",inputSchema:{type:"object",properties:{name:{type:"string"},arguments:{type:"object"}},required:["name","arguments"],additionalProperties:false}};
+  if(m.method==="tools/list")return ok({tools:[TOOL,listTool,callTool,...catalog]});
   if(m.method!=="tools/call")return err(-32601,"Method not found");
   if(p.name==="list_studio_tools"){
     if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
@@ -132,7 +156,7 @@ async function rpc(req,env) {
       if(!r.ok)return ok({content:[{type:"text",text:"Development request unavailable, busy, or outcome unknown. Do not automatically replay mutations."}],isError:true});
       const v=await r.json();
       if(!v.result||!Array.isArray(v.result.content))throw Error("invalid tool result");
-      return ok(v.result);
+      return ok(action.name===TOOL.name?await attachPlaceStatus(v.result,catalog,dev):v.result);
     }catch{return ok({content:[{type:"text",text:"Development request failed; outcome unknown."}],isError:true});}
   }
   if(action.name!==TOOL.name||p.name!==TOOL.name)return err(-32602,"Development runner unavailable or tool denied");
