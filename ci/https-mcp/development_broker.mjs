@@ -3,7 +3,7 @@
 const MAX_SESSION=24*60*60*1000, OVERLAP=30*60*1000, FRESH=20000;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RUN=/^\d+:\d+$/;
-const READ=new Set(["list_roblox_studios","get_studio_state","search_game_tree","inspect_instance","script_search","script_read","script_grep","get_console_output","screen_capture","list_skills","skill"]);
+const READ=new Set(["open_studio_place","get_open_place_status","list_roblox_studios","get_studio_state","search_game_tree","inspect_instance","script_search","script_read","script_grep","get_console_output","screen_capture","list_skills","skill"]);
 const EDIT=new Set(["multi_edit","save_place","start_stop_play","user_mouse_input","user_keyboard_input","character_navigation","generate_procedural_model"]);
 const isObject=v=>v&&typeof v==="object"&&!Array.isArray(v);
 const bytes=v=>new TextEncoder().encode(JSON.stringify(v)).length;
