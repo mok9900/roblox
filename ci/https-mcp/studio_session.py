@@ -9,7 +9,7 @@ import os
 import time
 from pathlib import Path
 from bridge import Child, ROOT, FIXTURE, local_fixture_count, proof_shape
-from place_open import PlaceOpener, OPEN_TOOL, STATUS_TOOL, CLOUD_READ, verified_cloud_record
+from place_open import PlaceOpener, OPEN_TOOL, STATUS_TOOL, CLOUD_READ, verified_cloud_record, public_root, cloud_root_from_response
 
 READ = frozenset(("list_roblox_studios","get_studio_state","search_game_tree",
     "inspect_instance","script_search","script_read","script_grep",
@@ -123,6 +123,21 @@ class StudioSession:
                 return {"verified":count==1,"matching_local_fixtures":count,"source":"official_studio_mcp"}
             time.sleep(min(5,max(0,deadline-time.monotonic())))
 
+    def resolve_root(self,universe,payload):
+        try:
+            return public_root(universe)
+        except Exception:
+            pass
+        # Only a fixed, explicitly requested GET; never expose arbitrary Open Cloud.
+        records=fixture_records(payload)
+        if "open_cloud_invoke" not in self.catalog or local_fixture_count(payload)!=1 or len(records)!=1:
+            raise ValueError("root place unavailable; authorized universe read required")
+        studio_id=records[0].get("id")
+        if not isinstance(studio_id,str) or not studio_id:
+            raise ValueError("verified fixture ID unavailable")
+        result=self.child.send("tools/call",{"name":"open_cloud_invoke","arguments":{"studio_id":studio_id,"method":"GET","endpoint":"/cloud/v2/universes/"+universe,"scopes":["universe:read"]}})
+        return cloud_root_from_response(result,universe)
+
     def visible_catalog(self):
         tools=[self.catalog[name] for name in sorted(self.allowed & self.catalog.keys())]
         if self.opener:tools.extend((OPEN_TOOL,STATUS_TOOL))
@@ -137,7 +152,7 @@ class StudioSession:
             if not self.opener:raise ValueError("place opening not enabled")
             if name=="get_open_place_status" and args:raise ValueError("unexpected arguments")
             payload=self.snapshot()
-            value=self.opener.open(args,payload) if name=="open_studio_place" else self.opener.status(payload)
+            value=self.opener.open(args,payload,root_lookup=(lambda u:self.resolve_root(u,payload)) if self.live else None) if name=="open_studio_place" else self.opener.status(payload)
             return {"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value}
         if name not in self.allowed or name not in self.catalog:
             raise ValueError("tool denied")
