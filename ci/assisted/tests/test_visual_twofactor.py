@@ -133,5 +133,51 @@ class BrowserFocusGuardTest(unittest.TestCase):
         for bad in ("http://www.roblox.com/login","https://www.roblox.com.evil.invalid/login","https://user@www.roblox.com/login","https://www.roblox.com:8443/login"):
             self.assertIsNone(self.parse_url(win(bad)))
 
+
+class InputFocusWaitTest(unittest.TestCase):
+    def setUp(self):
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        source=SOURCE.with_name("visual-browser-login.py")
+        tree=ast.parse(source.read_text(encoding="utf-8"))
+        node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="wait_input_focus")
+        self.field=Mock()
+        self.field.is_enabled.return_value=True
+        self.field.has_keyboard_focus.return_value=False
+        self.win=SimpleNamespace(handle=12)
+        self.url="https://www.roblox.com/login"
+        self.t=0
+        def sleep(delay): self.t+=delay
+        self.scope={"time":SimpleNamespace(monotonic=lambda:self.t,sleep=sleep),
+            "fresh_form":Mock(return_value=(self.win,[self.field,self.field],object())),
+            "click_center":Mock(),"user32":SimpleNamespace(GetForegroundWindow=Mock(return_value=12)),
+            "verified_browser_url":Mock(return_value=self.url)}
+        exec(compile(ast.Module(body=[node],type_ignores=[]),str(source),"exec"),self.scope)
+        self.wait=self.scope["wait_input_focus"]
+    def test_delayed_focus_clicks_once(self):
+        self.field.has_keyboard_focus.side_effect=[False,False,True]
+        self.assertTrue(self.wait(12,self.url,0))
+        self.scope["click_center"].assert_called_once_with(self.field)
+    def test_never_focused_times_out_without_repeated_clicks(self):
+        self.assertFalse(self.wait(12,self.url,0,timeout=.5))
+        self.scope["click_center"].assert_called_once()
+    def test_form_changes_after_click(self):
+        self.scope["fresh_form"].side_effect=[(self.win,[self.field,self.field],object()),None]
+        self.assertFalse(self.wait(12,self.url,0))
+        self.scope["click_center"].assert_called_once()
+    def test_final_origin_or_foreground_change_denies_input(self):
+        self.field.has_keyboard_focus.return_value=True
+        self.scope["verified_browser_url"].return_value="https://www.roblox.com/other"
+        self.assertFalse(self.wait(12,self.url,0))
+        self.scope["click_center"].assert_not_called()
+        self.scope["verified_browser_url"].return_value=self.url
+        self.scope["user32"].GetForegroundWindow.return_value=99
+        self.assertFalse(self.wait(12,self.url,0))
+    def test_disabled_field_never_clicked(self):
+        self.field.is_enabled.return_value=False
+        self.assertFalse(self.wait(12,self.url,0))
+        self.scope["click_center"].assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
