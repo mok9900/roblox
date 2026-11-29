@@ -30,6 +30,14 @@ on:
         description: 'Internal successor number; leave 0 on first launch'
         type: string
         default: '0'
+      dev_smoke_universe:
+        description: 'Optional owner-selected universe for one read-only opening test'
+        type: string
+        default: ''
+      dev_smoke_place:
+        description: 'Optional exact place ID; otherwise resolve the root place'
+        type: string
+        default: ''
 permissions:
   contents: read
   id-token: write
@@ -50,6 +58,8 @@ jobs:
       RS_DEV_SESSION_ID: ${{ inputs.dev_session_id }}
       RS_DEV_SESSION_END: ${{ inputs.dev_session_end }}
       RS_DEV_HOP: ${{ inputs.dev_hop }}
+      RS_DEV_SMOKE_UNIVERSE: ${{ inputs.dev_smoke_universe }}
+      RS_DEV_SMOKE_PLACE: ${{ inputs.dev_smoke_place }}
       ROBLOX_USERNAME: ${{ secrets.ROBLOX_USERNAME }}
       ROBLOX_PASSWORD: ${{ secrets.ROBLOX_PASSWORD }}
       CONTROL_PLANE_API_KEY: ${{ secrets.OPENAI_TUNNEL_RUNTIME_KEY }}
