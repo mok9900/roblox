@@ -151,20 +151,34 @@ class InputFocusWaitTest(unittest.TestCase):
         def sleep(delay): self.t+=delay
         self.scope={"time":SimpleNamespace(monotonic=lambda:self.t,sleep=sleep),
             "fresh_form":Mock(return_value=(self.win,[self.field,self.field],object())),
-            "click_center":Mock(),"user32":SimpleNamespace(GetForegroundWindow=Mock(return_value=12)),
+            "click_center":Mock(),"activate_input":Mock(),"user32":SimpleNamespace(GetForegroundWindow=Mock(return_value=12)),
             "verified_browser_url":Mock(return_value=self.url)}
         exec(compile(ast.Module(body=[node],type_ignores=[]),str(source),"exec"),self.scope)
         self.wait=self.scope["wait_input_focus"]
-    def test_delayed_focus_clicks_once(self):
+    def test_delayed_uia_focus_needs_no_physical_click(self):
         self.field.has_keyboard_focus.side_effect=[False,False,True]
         self.assertTrue(self.wait(12,self.url,0))
-        self.scope["click_center"].assert_called_once_with(self.field)
+        self.scope["activate_input"].assert_called_once_with(self.field)
+        self.scope["click_center"].assert_not_called()
     def test_never_focused_times_out_without_repeated_clicks(self):
-        self.assertFalse(self.wait(12,self.url,0,timeout=.5))
+        self.assertFalse(self.wait(12,self.url,0,timeout=2))
+        self.scope["activate_input"].assert_called_once()
         self.scope["click_center"].assert_called_once()
-    def test_form_changes_after_click(self):
+    def test_form_changes_after_activation(self):
         self.scope["fresh_form"].side_effect=[(self.win,[self.field,self.field],object()),None]
         self.assertFalse(self.wait(12,self.url,0))
+        self.scope["activate_input"].assert_called_once()
+        self.scope["click_center"].assert_not_called()
+    def test_uia_error_uses_single_guarded_physical_fallback(self):
+        self.scope["activate_input"].side_effect=RuntimeError("test")
+        self.field.has_keyboard_focus.side_effect=[False,False,True]
+        self.assertTrue(self.wait(12,self.url,0))
+        self.scope["activate_input"].assert_called_once_with(self.field)
+        self.scope["click_center"].assert_called_once_with(self.field)
+    def test_fallback_needs_verified_focus(self):
+        self.scope["activate_input"].side_effect=RuntimeError("test")
+        self.assertFalse(self.wait(12,self.url,0,timeout=1))
+        self.scope["activate_input"].assert_called_once()
         self.scope["click_center"].assert_called_once()
     def test_final_origin_or_foreground_change_denies_input(self):
         self.field.has_keyboard_focus.return_value=True
@@ -177,6 +191,7 @@ class InputFocusWaitTest(unittest.TestCase):
     def test_disabled_field_never_clicked(self):
         self.field.is_enabled.return_value=False
         self.assertFalse(self.wait(12,self.url,0))
+        self.scope["activate_input"].assert_not_called()
         self.scope["click_center"].assert_not_called()
 
 if __name__ == "__main__":
