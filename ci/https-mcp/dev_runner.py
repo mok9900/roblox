@@ -88,7 +88,7 @@ def main():
     session_plan(hours,sid,end,hop,edits,now_ms())
     if args.validate_only:return
     client=Runner()
-    with StudioSession(allow_local_edits=edits) as session:
+    with StudioSession(allow_local_edits=edits,allow_place_open=not edits) as session:
         proof=session.verify(startup_wait=60)
         if not proof["verified"]:raise RuntimeError("official fixture unavailable")
         session.invoke("list_roblox_studios",{})
