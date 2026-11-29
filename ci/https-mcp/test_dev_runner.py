@@ -1,7 +1,7 @@
 import json
 import unittest
 from unittest.mock import Mock
-from dev_runner import session_plan, successor_payload, execute
+from dev_runner import session_plan, successor_payload, execute, smoke_target, smoke_place
 
 class DevRunnerTests(unittest.TestCase):
     def test_bounded_chain(self):
@@ -32,6 +32,30 @@ class DevRunnerTests(unittest.TestCase):
         self.assertTrue(result["result"]["isError"])
         s.invoke.assert_called_once()
         with self.assertRaises(ValueError):execute({**job,"generation":"2"},s)
+
+class PlaceSmokeTests(unittest.TestCase):
+    def test_only_explicit_initial_read_only_one_hour(self):
+        self.assertIsNone(smoke_target("","",0,False,1))
+        self.assertEqual(smoke_target("111","222",0,False,1),{"universe_id":"111","place_id":"222"})
+        for a in (("","222",0,False,1),("111","",1,False,1),("111","",0,True,1),("111","",0,False,5),("--task","",0,False,1)):
+            with self.assertRaises(ValueError):smoke_target(*a)
+    def test_exact_place_and_native_read_once(self):
+        s=Mock()
+        t={"universe_id":"111","place_id":"222"}
+        s.invoke.side_effect=[{"structuredContent":{**t,"status":"opening"}},{"structuredContent":{**t,"status":"opened","studio_id":"cloud-id"}},{"content":[]}]
+        self.assertEqual(smoke_place(s,t,sleep=lambda _:None),"RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED")
+        self.assertEqual([c.args[0] for c in s.invoke.call_args_list],["open_studio_place","get_open_place_status","get_studio_state"])
+    def test_deny_mismatch_or_repeated_launch(self):
+        s=Mock()
+        t={"universe_id":"111","place_id":"222"}
+        s.invoke.return_value={"structuredContent":{**t,"place_id":"333","status":"opened","studio_id":"wrong"}}
+        self.assertEqual(smoke_place(s,t),"RS_PLACE_SMOKE_ID_MISMATCH")
+        s.invoke.assert_called_once()
+    def test_denied_scope_does_not_retry(self):
+        s=Mock()
+        s.invoke.side_effect=RuntimeError("not authorized")
+        self.assertEqual(smoke_place(s,{"universe_id":"111"}),"RS_PLACE_SMOKE_OPEN_FAILED")
+        s.invoke.assert_called_once()
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
