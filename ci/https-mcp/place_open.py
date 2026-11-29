@@ -13,7 +13,7 @@ from bridge import safe_env
 
 MAX_ID=2**64-1
 ID_PATTERN=r"[1-9][0-9]{0,19}"
-OPEN_TOOL={"name":"open_studio_place","description":"Open an explicitly selected Roblox place using the official Studio CLI. Returns launch status, not proof until the exact place and universe are observed. If place_id is omitted, resolve the public root place only. Never saves, publishes or edits the place.","inputSchema":{"type":"object","properties":{"universe_id":{"type":"string","pattern":"^"+ID_PATTERN+"$"},"place_id":{"type":"string","pattern":"^"+ID_PATTERN+"$"}},"required":["universe_id"],"additionalProperties":False},"annotations":{"readOnlyHint":False,"destructiveHint":False,"openWorldHint":True}}
+OPEN_TOOL={"name":"open_studio_place","description":"Open an explicitly selected Roblox place using the official Studio CLI. Returns launch status, not proof until the exact place and universe are observed. If place_id is omitted, resolve the root place from public metadata or explicitly granted Roblox universe:read permission. Never saves, publishes or edits the place.","inputSchema":{"type":"object","properties":{"universe_id":{"type":"string","pattern":"^"+ID_PATTERN+"$"},"place_id":{"type":"string","pattern":"^"+ID_PATTERN+"$"}},"required":["universe_id"],"additionalProperties":False},"annotations":{"readOnlyHint":False,"destructiveHint":False,"openWorldHint":True}}
 STATUS_TOOL={"name":"get_open_place_status","description":"Check whether the owner-selected place is visible in the official Studio MCP. Never launches or retries.","inputSchema":{"type":"object","properties":{},"additionalProperties":False},"annotations":{"readOnlyHint":True}}
 CLOUD_READ=frozenset(("get_studio_state","search_game_tree","inspect_instance","script_search","script_read","script_grep","get_console_output","screen_capture"))
 
@@ -41,6 +41,35 @@ def public_root(universe):
     if exact_id(data[0].get("id"))!=universe:
         raise ValueError("universe mismatch")
     return exact_id(data[0].get("rootPlaceId"))
+
+def cloud_root_from_response(result,universe):
+    """Accept only a successful native Open Cloud GET of the exact universe."""
+    universe=exact_id(universe)
+    if not isinstance(result,dict) or result.get("isError"):raise ValueError("universe read not authorized")
+    value=result.get("structuredContent")
+    if value is None:
+        content=result.get("content")
+        if not isinstance(content,list) or len(content)!=1 or not isinstance(content[0],dict) or content[0].get("type")!="text":
+            raise ValueError("unknown universe response format")
+        raw=content[0].get("text")
+        if not isinstance(raw,str) or len(raw)>65536:raise ValueError("invalid universe response")
+        try:value=json.loads(raw)
+        except ValueError:
+            m=re.fullmatch(r"(?:HTTP(?: status)?|Status(?: code)?):? +200(?: OK)?\s*\n(?:Body:\s*)?(\{.*\})\s*",raw,re.DOTALL|re.IGNORECASE)
+            if not m:raise ValueError("unverified universe response")
+            value={"statusCode":200,"body":json.loads(m.group(1))}
+    if not isinstance(value,dict):raise ValueError("invalid universe response")
+    status=value.get("statusCode",value.get("status"))
+    if type(status) is not int or status!=200:raise ValueError("universe read not authorized")
+    body=value.get("body")
+    if isinstance(body,str):
+        if len(body)>65536:raise ValueError("invalid universe response")
+        body=json.loads(body)
+    if not isinstance(body,dict) or body.get("path")!="universes/"+universe:raise ValueError("universe mismatch")
+    path=body.get("rootPlace")
+    m=re.fullmatch("universes/"+universe+"/places/("+ID_PATTERN+")",path) if isinstance(path,str) else None
+    if not m:raise ValueError("root place unavailable")
+    return exact_id(m.group(1))
 
 def resolve_target(args,root_lookup=public_root):
     if not isinstance(args,dict) or set(args)-{"universe_id","place_id"} or "universe_id" not in args:
@@ -113,8 +142,8 @@ class PlaceOpener:
             return {**result,"status":"opened","studio_id":record["id"],"name":record.get("name",""),"mode":record["mode"]}
         return {**result,"status":"not_verified" if self.launch_failed or self.now()-self.started>=90 else "opening"}
 
-    def open(self,args,payload):
-        target=resolve_target(args,self.root_lookup)
+    def open(self,args,payload,root_lookup=None):
+        target=resolve_target(args,root_lookup or self.root_lookup)
         if target==self.target:return self.status(payload)
         if self.target is not None and self.status(payload)["status"]=="opening":
             raise RuntimeError("previous launch still pending")
