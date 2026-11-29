@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {Relay, validResult, runnerIdentity} from "./worker.mjs";
+import {Relay, validResult, runnerIdentity, attachPlaceStatus} from "./worker.mjs";
 
 const proof={verified:true,matching_local_fixtures:1,source:"official_studio_mcp"};
 const call=(relay,path,runner,body)=>relay.fetch(new Request("https://relay.internal"+path,{method:"POST",headers:{"Content-Type":"application/json",...(runner?{"X-Verified-Runner":runner}:{})},...(body?{body:JSON.stringify(body)}:{})}));
@@ -216,4 +216,31 @@ test("storage failure before job delivery fails closed",async()=>{
   assert.equal(failed.status,503);
   assert.equal(storage.value.interrupted.delivered,false);
   assert.equal((await pending).status,503);
+});
+
+test("existing proof includes only verified selected place status",async()=>{
+  const original={content:[{type:"text",text:JSON.stringify(proof)}]};
+  const catalog=[{name:"get_open_place_status"}];
+  const selected={status:"opened",universe_id:"111",place_id:"222",studio_id:"private-studio",mode:"Edit",name:"private-name"};
+  let called=0;
+  const dev={fetch:async(url,options)=>{
+    called++;assert.equal(url,"https://relay.internal/development/request");
+    assert.deepEqual(JSON.parse(options.body),{name:"get_open_place_status",arguments:{}});
+    return Response.json({result:{structuredContent:selected}});
+  }};
+  const result=await attachPlaceStatus(original,catalog,dev);
+  assert.deepEqual(JSON.parse(result.content[0].text),{...proof,selected_place:{status:"opened",universe_id:"111",place_id:"222"}});
+  assert.equal(called,1);
+  assert.deepEqual(await attachPlaceStatus(original,[],dev),original);
+  assert.equal(called,1);
+});
+test("place status refuses malformed results and preserves fixture proof",async()=>{
+  const original={content:[{type:"text",text:JSON.stringify(proof)}]};
+  const cat=[{name:"get_open_place_status"}];
+  for(const p of [{status:"opened",universe_id:"111",place_id:"222",mode:"Edit"},{status:"opening",universe_id:"invalid",place_id:"222"}]){
+    const result=await attachPlaceStatus(original,cat,{fetch:async()=>Response.json({result:{structuredContent:p}})});
+    assert.deepEqual(JSON.parse(result.content[0].text),{...proof,selected_place:{status:"unavailable"}});
+  }
+  const idle=await attachPlaceStatus(original,cat,{fetch:async()=>Response.json({result:{structuredContent:{status:"idle"}}})});
+  assert.deepEqual(JSON.parse(idle.content[0].text).selected_place,{status:"idle"});
 });
