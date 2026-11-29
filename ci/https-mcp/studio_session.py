@@ -1,6 +1,6 @@
 """Persistent official Studio MCP session; staged development transport.
 
-Only the exact CI-local fixture is exposed. Tool discovery uses the official
+The exact CI-local fixture and an explicitly selected, verified read-only cloud place are exposed. Tool discovery uses the official
 catalog; external/account-wide tools require a future separate authorization.
 No automatic replay of mutations. Do not log raw RPC results.
 """
@@ -9,6 +9,7 @@ import os
 import time
 from pathlib import Path
 from bridge import Child, ROOT, FIXTURE, local_fixture_count, proof_shape
+from place_open import PlaceOpener, OPEN_TOOL, STATUS_TOOL, CLOUD_READ, verified_cloud_record
 
 READ = frozenset(("list_roblox_studios","get_studio_state","search_game_tree",
     "inspect_instance","script_search","script_read","script_grep",
@@ -51,12 +52,13 @@ def official_argv():
     return ["cmd.exe","/d","/c","roblox-mcp-stdio.cmd"]
 
 class StudioSession:
-    def __init__(self,argv=None,allow_local_edits=False,child_factory=Child):
+    def __init__(self,argv=None,allow_local_edits=False,child_factory=Child,allow_place_open=False,place_opener=None):
         self.live=argv is None
         self.argv=official_argv() if self.live else argv
         self.child=None
         self.child_factory=child_factory
         self.catalog={}
+        self.opener=(place_opener or PlaceOpener()) if allow_place_open and not allow_local_edits else None
         self.allowed=READ | (EDIT if allow_local_edits else frozenset())
 
     def __enter__(self):
@@ -100,14 +102,18 @@ class StudioSession:
     def __exit__(self,*args):
         self.close()
 
-    def discover(self):
+    def snapshot(self):
         if not self.child: raise RuntimeError("session closed")
         result=self.child.send("tools/call",{"name":"list_roblox_studios","arguments":{}})
         payload=proof_payload(result)
         count=local_fixture_count(payload)
         if self.live:
             print("OFFICIAL_STUDIO_PROOF_SHAPE="+json.dumps(proof_shape(payload),sort_keys=True),flush=True)
-        return count,fixture_records(payload)
+        return payload
+
+    def discover(self):
+        payload=self.snapshot()
+        return local_fixture_count(payload),fixture_records(payload)
 
     def verify(self,startup_wait=0):
         deadline=time.monotonic()+min(60,max(0,startup_wait))
@@ -118,28 +124,45 @@ class StudioSession:
             time.sleep(min(5,max(0,deadline-time.monotonic())))
 
     def visible_catalog(self):
-        return [self.catalog[name] for name in sorted(self.allowed & self.catalog.keys())]
+        tools=[self.catalog[name] for name in sorted(self.allowed & self.catalog.keys())]
+        if self.opener:tools.extend((OPEN_TOOL,STATUS_TOOL))
+        return tools
 
     def invoke(self,name,args):
-        if name not in self.allowed or name not in self.catalog or not isinstance(args,dict):
-            raise ValueError("tool denied")
+        if not isinstance(args,dict):
+            raise ValueError("invalid arguments")
         if len(json.dumps(args,ensure_ascii=False).encode())>65536:
             raise ValueError("arguments too large")
-        count,records=self.discover()
-        if count!=1 or len(records)!=1:
-            raise RuntimeError("local fixture unavailable or ambiguous")
-        record=records[0]
-        studio_id=record.get("id")
-        if not isinstance(studio_id,str) or not studio_id:
-            raise RuntimeError("fixture has no verified studio ID")
+        if name in ("open_studio_place","get_open_place_status"):
+            if not self.opener:raise ValueError("place opening not enabled")
+            if name=="get_open_place_status" and args:raise ValueError("unexpected arguments")
+            payload=self.snapshot()
+            value=self.opener.open(args,payload) if name=="open_studio_place" else self.opener.status(payload)
+            return {"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value}
+        if name not in self.allowed or name not in self.catalog:
+            raise ValueError("tool denied")
+        payload=self.snapshot()
+        count=local_fixture_count(payload)
+        records=fixture_records(payload)
+        if count!=len(records) or count>1:
+            raise RuntimeError("local fixture ambiguous")
+        cloud=verified_cloud_record(payload,self.opener.target) if self.opener and self.opener.target else None
+        if cloud:records.append(cloud)
+        if not records:
+            raise RuntimeError("verified target unavailable")
+        ids=[r.get("id") for r in records]
+        if any(not isinstance(v,str) or not v for v in ids) or len(set(ids))!=len(ids):
+            raise RuntimeError("missing or ambiguous verified studio ID")
         if name=="list_roblox_studios":
-            if args: raise ValueError("unexpected arguments")
-            # Return only the verified local fixture, not other account games.
-            data={k:record[k] for k in ("id","name","mode","state","persistedToCloud") if k in record}
-            return {"content":[{"type":"text","text":json.dumps({"studios":[data]})}],"structuredContent":{"studios":[data]}}
-        if args.get("studio_id")!=studio_id:
+            if args:raise ValueError("unexpected arguments")
+            data=[{k:r[k] for k in ("id","name","mode","state","persistedToCloud","placeId","universeId") if k in r} for r in records]
+            return {"content":[{"type":"text","text":json.dumps({"studios":data})}],"structuredContent":{"studios":data}}
+        studio_id=args.get("studio_id")
+        if studio_id not in ids:
             raise ValueError("wrong or stale studio ID")
-        # Revalidated exact local identity immediately before every call.
+        target=records[ids.index(studio_id)]
+        if target.get("persistedToCloud") is True and name not in CLOUD_READ:
+            raise ValueError("cloud target is read-only")
         result=self.child.send("tools/call",{"name":name,"arguments":args})
         if not isinstance(result,dict):
             raise RuntimeError("invalid tool response")
