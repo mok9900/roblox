@@ -173,6 +173,30 @@ def fresh_form(hwnd,expected_url,require_enabled=False,allow_refocus=False):
     return win,edits,target
 
 
+def wait_input_focus(hwnd,expected_url,index,timeout=5.0):
+    """Wait for Edge UIA to report real keyboard focus; never type here."""
+    deadline=time.monotonic()+timeout
+    clicked=False
+    while time.monotonic()<deadline:
+        current=fresh_form(hwnd,expected_url)
+        if current is None:
+            return False
+        win,edits,_=current
+        field=edits[index]
+        try:
+            if field.has_keyboard_focus():
+                return user32.GetForegroundWindow()==hwnd and verified_browser_url(win)==expected_url
+            if not clicked:
+                if not field.is_enabled():
+                    return False
+                clicked=True
+                click_center(field)
+        except Exception:
+            return False
+        time.sleep(.15)
+    return False
+
+
 def submit_target(win, password_edit, require_enabled=False):
     """Deduplicate identical UIA wrappers, require a single aligned submit target."""
     p=password_edit.rectangle()
@@ -252,18 +276,14 @@ current=fresh_form(hwnd,expected_url)
 if current is None:
     raise SystemExit("ROBLOX_BROWSER_FORM_CHANGED: no credentials typed")
 print("ROBLOX_EDGE_FORM_VERIFIED: official HTTPS origin and unique credential form and submit target.",flush=True)
-win,edits,_=current
-click_center(edits[0])
-if user32.GetForegroundWindow()!=hwnd or verified_browser_url(win)!=expected_url or not edits[0].has_keyboard_focus():
+if not wait_input_focus(hwnd,expected_url,0):
     raise SystemExit("ROBLOX_BROWSER_USERNAME_FOCUS_UNVERIFIED: no credentials typed")
 type_unicode(username)
 time.sleep(.3)
 current=fresh_form(hwnd,expected_url)
 if current is None:
     raise SystemExit("ROBLOX_BROWSER_FORM_CHANGED: no password typed")
-win,edits,_=current
-click_center(edits[1])
-if user32.GetForegroundWindow()!=hwnd or verified_browser_url(win)!=expected_url or not edits[1].has_keyboard_focus():
+if not wait_input_focus(hwnd,expected_url,1):
     raise SystemExit("ROBLOX_BROWSER_PASSWORD_FOCUS_UNVERIFIED: no password typed")
 type_unicode(password)
 time.sleep(.5)
