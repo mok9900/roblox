@@ -173,10 +173,16 @@ def fresh_form(hwnd,expected_url,require_enabled=False,allow_refocus=False):
     return win,edits,target
 
 
-def wait_input_focus(hwnd,expected_url,index,timeout=5.0):
-    """Wait for Edge UIA to report real keyboard focus; never type here."""
+def activate_input(field):
+    """Use the actual verified UIA element, not a screen coordinate."""
+    field.element_info.element.SetFocus()
+
+def wait_input_focus(hwnd,expected_url,index,timeout=8.0):
+    """Use one UIA activation then one guarded physical fallback; never type here."""
     deadline=time.monotonic()+timeout
+    activated=False
     clicked=False
+    fallback_at=0
     while time.monotonic()<deadline:
         current=fresh_form(hwnd,expected_url)
         if current is None:
@@ -184,13 +190,23 @@ def wait_input_focus(hwnd,expected_url,index,timeout=5.0):
         win,edits,_=current
         field=edits[index]
         try:
+            if not field.is_enabled():
+                return False
             if field.has_keyboard_focus():
                 return user32.GetForegroundWindow()==hwnd and verified_browser_url(win)==expected_url
-            if not clicked:
-                if not field.is_enabled():
-                    return False
+            if not activated:
+                activated=True
+                fallback_at=time.monotonic()+1.0
+                try:
+                    activate_input(field)
+                    print("ROBLOX_BROWSER_UIA_FOCUS_REQUESTED",flush=True)
+                except Exception:
+                    print("ROBLOX_BROWSER_UIA_FOCUS_UNAVAILABLE",flush=True)
+                    fallback_at=time.monotonic()
+            elif not clicked and time.monotonic()>=fallback_at:
                 clicked=True
                 click_center(field)
+                print("ROBLOX_BROWSER_PHYSICAL_FOCUS_FALLBACK",flush=True)
         except Exception:
             return False
         time.sleep(.15)
