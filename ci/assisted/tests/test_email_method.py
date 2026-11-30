@@ -10,7 +10,7 @@ import unittest
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "login-ui.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 selectors = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives")]
+             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu")]
 
 
 class Control:
@@ -243,6 +243,29 @@ class ResidualLoginMethodTests(unittest.TestCase):
 
     def test_invisible_email_method_rejected(self):
         self.assertIsNone(find_email_method([Control("MenuItem","Email",visible=False)]))
+
+
+class NativeExistingMenuTests(unittest.TestCase):
+    def test_observed_native_shape_permits_visual_inspection(self):
+        f = scope["native_visible_method_menu"]
+        self.assertTrue(f([Control("MenuItem","Unknown A"), Control("MenuItem","Unknown B"), Control("Button","Confirm")]))
+
+    def test_primary_login_form_rejected(self):
+        f = scope["native_visible_method_menu"]
+        cs = [Control("MenuItem","Unknown A"), Control("MenuItem","Unknown B"), Control("Button","Confirm")]
+        self.assertFalse(f(cs + [Control("Edit","Password")]))
+
+    def test_security_challenge_rejected(self):
+        f = scope["native_visible_method_menu"]
+        cs = [Control("MenuItem","Unknown A"), Control("MenuItem","Unknown B"), Control("Button","Confirm")]
+        for name in ("CAPTCHA", "Security key", "Passkey"):
+            self.assertFalse(f(cs + [Control("Text",name)]))
+
+    def test_no_menu_or_ambiguous_confirmation_rejected(self):
+        f = scope["native_visible_method_menu"]
+        self.assertFalse(f([Control("Button","Confirm")]))
+        self.assertFalse(f([Control("MenuItem","Unknown A"), Control("MenuItem","Unknown B"), Control("Button","Confirm"), Control("Button","Verify")]))
+        self.assertFalse(f([Control("MenuItem","Unknown A",visible=False), Control("MenuItem","Unknown B"), Control("Button","Confirm")]))
 
 
 class EmailCodeFormTest(unittest.TestCase):
