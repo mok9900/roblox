@@ -13,7 +13,7 @@ concurrency:
 jobs:
   launch:
     if: >-
-      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify approved Studio install path fix with exact owner-selected place'
+      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify corrected email method selection and exact place'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
