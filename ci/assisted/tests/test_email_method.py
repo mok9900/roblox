@@ -10,7 +10,7 @@ import unittest
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "login-ui.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 selectors = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent")]
+             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives")]
 
 
 class Control:
@@ -214,6 +214,35 @@ class EmailMethodSelectionTest(unittest.TestCase):
             ])
         ]))
 
+
+
+class ResidualLoginMethodTests(unittest.TestCase):
+    def test_login_button_metadata_is_not_email_method(self):
+        for name in ("Confirm", "Log In", "More options", "Email or phone", "Unknown"):
+            c = Control("Button", name)
+            c.element_info = type("Meta", (), {"automation_id":"email-method","help_text":"Email"})()
+            self.assertIsNone(find_email_method([c]))
+
+    def test_login_form_prefers_explicit_more_options(self):
+        other = Control("Button", "More options")
+        cs = [Control("Edit", "Username"), Control("Edit", "Password"), other, Control("Button", "Confirm")]
+        self.assertTrue(scope["prefer_auth_alternatives"](cs))
+        self.assertIs(scope["find_auth_alternatives"](cs), other)
+        self.assertIsNone(find_email_method(cs))
+
+    def test_ambiguous_or_hidden_menu_is_not_clicked(self):
+        f = scope["find_auth_alternatives"]
+        self.assertIsNone(f([Control("Button","More options"), Control("Button","More options")]))
+        self.assertIsNone(f([Control("Button","More options",visible=False)]))
+        self.assertIsNone(f([Control("Text","More options")]))
+
+    def test_explicit_email_button_still_allowed(self):
+        for name in ("Email", "Send verification code via email", "Email me a code", "이메일로 코드 받기"):
+            c = Control("Button", name)
+            self.assertIs(find_email_method([c]), c)
+
+    def test_invisible_email_method_rejected(self):
+        self.assertIsNone(find_email_method([Control("MenuItem","Email",visible=False)]))
 
 
 class EmailCodeFormTest(unittest.TestCase):
