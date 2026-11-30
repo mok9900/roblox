@@ -626,7 +626,7 @@ def visual_email_choice():
             if not window.is_visible():
                 continue
             exe = pmap.get(window.element_info.process_id, "")
-            if exe == "msedge.exe" and "roblox" in (window.window_text() or "").lower():
+            if exe == "msedge.exe" and verified_edge_origin(window):
                 edge.append(window)
             if exe == "robloxstudiobeta.exe":
                 studio.append(window)
@@ -700,6 +700,19 @@ def prefer_auth_alternatives(cs):
     return has_user and has_password and find_auth_alternatives(cs) is not None
 
 
+def native_visible_method_menu(cs):
+    """Permit a single visual inspection, not a click, of an already-open native method menu."""
+    if distinct_visible_edits(cs):
+        return False
+    if any(re.search(r"captcha|arkose|security key|passkey|보안 문자|보안 키|패스키", label(c), re.I)
+           for c in cs if ctype(c) != "MenuItem"):
+        return False
+    menu = [c for c in cs if ctype(c) == "MenuItem" and c.is_visible() and c.is_enabled()]
+    confirm = [c for c in cs if ctype(c) == "Button" and label(c) in ("confirm", "verify", "확인", "인증")
+               and c.is_visible() and c.is_enabled()]
+    return 2 <= len(menu) <= 8 and len(confirm) == 1
+
+
 def choose_email():
     """Use official Roblox email 2FA choice, never Edge's toolbar menu."""
     alternatives_opened = False
@@ -745,8 +758,12 @@ def choose_email():
         # Only when its alternative-method menu is already open, run a
         # bounded, one-shot in-memory visual probe. It may click ONE UIA
         # target if OCR strongly verifies an Email choice across two frames.
-        if alternatives_opened and not visual_attempted:
+        already_open_native = (os.environ.get("ROBLOX_LOGIN_MODE") == "native"
+                               and native_visible_method_menu(cs))
+        if (alternatives_opened or already_open_native) and not visual_attempted:
             visual_attempted = True
+            if already_open_native:
+                print("NATIVE_2FA_EXISTING_MENU_VISUAL_INSPECTION", flush=True)
             if visual_email_choice():
                 print("EMAIL_METHOD_SELECTED: visually verified official email choice.", flush=True)
                 time.sleep(3)
