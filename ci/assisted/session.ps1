@@ -11,6 +11,11 @@ if (-not $env:TUNNEL_EXE -or -not (Test-Path $env:TUNNEL_EXE)) { throw 'OpenAI t
 Write-Host 'Installing DXGI screen capture, Windows UI Automation, and SendInput support.'
 python -m pip install --disable-pip-version-check --quiet 'pywinauto==0.6.9' 'psutil>=6.1,<8' 'dxcam[winrt]==0.2.0' 'Pillow>=11,<13'
 if ($LASTEXITCODE -ne 0) { throw 'Unable to install safe Windows GUI automation dependencies.' }
+# Optional in-memory OCR must be available before the authentication UI.
+# No screenshot or OCR text is saved; independent device challenges remain intact.
+Write-Host 'AUTH_VISUAL_RUNTIME: installing optional offline OCR before login.'
+python -m pip install --disable-pip-version-check --quiet 'rapidocr==3.10.0' 'onnxruntime>=1.18,<2'
+if ($LASTEXITCODE -ne 0) { Write-Host 'AUTH_VISUAL_RUNTIME_UNAVAILABLE: continuing with strict UIA only.' }
 Write-Host 'Priming Microsoft Edge renderer accessibility BEFORE activating Studio.'
 ./ci/assisted/prime-edge.ps1
 $active = @(Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue)
@@ -126,12 +131,7 @@ if (-not (Test-Path -LiteralPath $mcpBatch)) {
 }
 if (-not (Test-Path -LiteralPath $mcpBatch)) {
     Write-Host 'MCP_LAUNCHER_MISSING: enabling official Studio MCP from Assistant UI.'
-    # OCR is local-only and used only on the signed-in, confirmed CI Baseplate
-    # editor mezzanine. No image, extracted text, account data or OTP is logged.
-    # The guarded Win32 tooltip fallback remains if optional OCR is unavailable.
-    Write-Host 'MCP_VISUAL_RUNTIME: installing optional offline OCR for custom-drawn Assistant tooltip.'
-    python -m pip install --disable-pip-version-check --quiet 'rapidocr==3.10.0' 'onnxruntime>=1.18,<2'
-    if ($LASTEXITCODE -ne 0) { Write-Host 'MCP_VISUAL_RUNTIME_UNAVAILABLE: continuing with strict native tooltip-only fallback.' }
+    # Reuse optional OCR installed before login; native UI remains available.
     python .\ci\assisted\activate-mcp-ui.py
     if ($LASTEXITCODE -ne 0) { throw 'Studio MCP enable control not reachable via UI automation.' }
 } else {
