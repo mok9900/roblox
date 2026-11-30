@@ -538,6 +538,17 @@ def find_email_method(cs):
         if ctype(control) not in eligible:
             continue
         name = label(control)
+        # Do not let email-related metadata on the underlying login form
+        # impersonate an authentication-method button.
+        if not control.is_visible() or not control.is_enabled():
+            continue
+        if re.fullmatch(r"(?:confirm|verify|continue|submit|next|log in|login|sign in|cancel|back|more options|username(?:, email, or phone)?|email or phone|username or email|forgot (?:password|username)|확인|계속|다음|로그인|취소|뒤로|다른 방법)", name, re.I):
+            continue
+        if ctype(control) in ("Button", "Hyperlink") and not (
+            re.fullmatch(r"(?:e-?mail|이메일|email code|email verification|(?:use|choose|verify with|verify through) e-?mail|(?:send|receive|get)(?: a| the)?(?: verification)? code (?:by|via|to) e-?mail|email me a code|send email|이메일로 (?:코드 (?:보내기|받기)|인증)|이메일 인증)", name, re.I)
+            or re.fullmatch(r"(?:send(?: verification)? code to |to )?[a-z0-9._+-]{0,6}(?:\*|•|·){2,}[a-z0-9._+-]{0,6}@[a-z0-9.-]+\.[a-z]{2,}", name, re.I)
+        ):
+            continue
         # UIA sometimes exposes a verification method through AutomationId
         # or HelpText rather than Name. Accept these only for an existing
         # in-page Roblox method control, with the same exclusion rules.
@@ -673,6 +684,22 @@ def find_email_send_confirmation(cs):
     return matches[0] if len(matches)==1 else None
 
 
+def find_auth_alternatives(cs):
+    """Select a unique enabled, explicitly named in-page method menu."""
+    pattern = re.compile(r"^(?:more options|more ways|other methods|other options|other verification methods|try another method|try another way|use another method|choose another way to verify|choose another verification method|different method|다른 방법|다른 인증 수단|다른 방법으로 인증)$", re.I)
+    hits = [c for c in cs if ctype(c) in ("Button", "Hyperlink", "MenuItem")
+            and pattern.fullmatch(label(c)) and c.is_visible() and c.is_enabled()]
+    return hits[0] if len(hits) == 1 else None
+
+
+def prefer_auth_alternatives(cs):
+    """An exposed login form plus a method menu is not an email method."""
+    edits = distinct_visible_edits(cs)
+    has_user = any(re.search(r"username|user name|사용자 이름", label(c), re.I) for c in edits)
+    has_password = any(re.search(r"password|비밀번호", label(c), re.I) for c in edits)
+    return has_user and has_password and find_auth_alternatives(cs) is not None
+
+
 def choose_email():
     """Use official Roblox email 2FA choice, never Edge's toolbar menu."""
     alternatives_opened = False
@@ -691,7 +718,7 @@ def choose_email():
             time.sleep(2)
             continue
 
-        method = find_email_method(cs)
+        method = None if not alternatives_opened and prefer_auth_alternatives(cs) else find_email_method(cs)
         if method is not None:
             try:
                 method.click_input()
@@ -704,7 +731,7 @@ def choose_email():
         # Only use an explicitly labeled, in-page Roblox verification control.
         # Generic Microsoft Edge 'More options' is outside challenge_controls().
         if not alternatives_opened:
-            other = find_button(cs, OTHER_CONTROL)
+            other = find_auth_alternatives(cs)
             if other is not None:
                 try:
                     other.click_input()
