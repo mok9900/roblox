@@ -16,20 +16,30 @@ BAD = re.compile(r"settings?|change|remove|disable|recovery|account|설정|변�
 TARGET_TYPES = frozenset(("MenuItem", "RadioButton", "ListItem", "Button", "Hyperlink"))
 
 
-def unique_ocr_target(lines, candidates):
-    """Pure geometry + semantics. Return the unique candidate index, else None.
+def explicit_email_label(text):
+    """Recognize an offered email method, not generic login or account text."""
+    name = text.strip().lower()
+    if len(name) > 100 or BAD.search(name):
+        return False
+    return bool(re.fullmatch(
+        r"e-?mail|email code|email verification|verify (?:with|via|through|by) email|"
+        r"use email|choose email|email me a code|"
+        r"(?:send|receive|get)(?: a| the)?(?: verification| security)? code (?:by|via|to) email|"
+        r"이메일|이메일 인증|이메일로 (?:인증|코드 (?:받기|보내기))", name, re.I)
+        or re.fullmatch(r"(?:send(?: verification)? code to |to )?[a-z0-9._+-]{0,6}(?:\*|•|·){2,}[a-z0-9._+-]{0,6}@[a-z0-9.-]+\.[a-z]{2,}", name, re.I))
 
-    lines: (text, confidence, left, top, right, bottom) in desktop coords.
-    candidates: (control_type, left, top, right, bottom).
-    An OCR word is evidence only when its bounding center lies inside an
-    actual clickable official challenge control. Never click raw OCR coords.
-    """
+
+def inspect_ocr_targets(lines, candidates):
+    """Return only a uniquely identified email menu row and safe counts."""
     matched = set()
+    counts = {"explicit": 0, "outside": 0, "ambiguous": 0, "low_confidence": 0}
     for text, score, left, top, right, bottom in lines:
-        if score < .81 or len(text) > 100 or not (
-            (EMAIL.search(text) or MASKED.search(text)) and not BAD.search(text)
-        ):
+        if not explicit_email_label(text):
             continue
+        if score < .81:
+            counts["low_confidence"] += 1
+            continue
+        counts["explicit"] += 1
         cx, cy = (left+right)/2, (top+bottom)/2
         enclosing = [
             idx for idx, (typ, x0, y0, x1, y1) in enumerate(candidates)
@@ -37,10 +47,23 @@ def unique_ocr_target(lines, candidates):
             and 40 <= x1-x0 <= 1200 and 15 <= y1-y0 <= 160
             and x0+2 <= cx <= x1-2 and y0+2 <= cy <= y1-2
         ]
+        if not enclosing:
+            counts["outside"] += 1
+            continue
         if len(enclosing) != 1:
-            return None
+            counts["ambiguous"] += 1
+            continue
+        # An actual method row must be a menu/radio/list item. Buttons
+        # remain in the geometry set so overlapping controls fail closed.
+        if candidates[enclosing[0]][0] not in ("MenuItem", "RadioButton", "ListItem"):
+            continue
         matched.add(enclosing[0])
-    return next(iter(matched)) if len(matched) == 1 else None
+    index = next(iter(matched)) if len(matched) == 1 and not counts["ambiguous"] else None
+    return index, counts
+
+
+def unique_ocr_target(lines, candidates):
+    return inspect_ocr_targets(lines, candidates)[0]
 
 
 def _snapshot(window, backend):
@@ -95,7 +118,7 @@ def _target_rects(controls, bounds):
     for c in controls:
         try:
             typ = c.element_info.control_type
-            if typ not in TARGET_TYPES or not c.is_visible():
+            if typ not in TARGET_TYPES or not c.is_visible() or not c.is_enabled():
                 continue
             rect = c.rectangle()
             cx, cy = (rect.left+rect.right)/2, (rect.top+rect.bottom)/2
@@ -109,37 +132,41 @@ def _target_rects(controls, bounds):
     return targets, wrappers
 
 
-def try_visual_email(official_window, controls):
-    """One guarded action. Returns True only after actual SendInput click."""
+def try_visual_email(official_window, get_controls):
+    """Inspect the already-focused official menu; abort on any changed UI."""
     try:
         from rapidocr import RapidOCR
         from wgc_sendinput_probe import click_abs, user32
     except ImportError:
         print("VISUAL_2FA_DIAG: vision_runtime_unavailable", flush=True)
         return False
-    if official_window is None or not controls:
+    if official_window is None or not callable(get_controls):
         return False
-    if not any(getattr(c.element_info, "control_type", "") == "MenuItem"
-               for c in controls):
-        print("VISUAL_2FA_DIAG: no_official_method_menu", flush=True)
-        return False
-    # No password or login-form clicks are allowed by this fallback.
-    try:
-        official_window.set_focus()
-        time.sleep(.5)
+    # Re-focusing an already-open popup can dismiss it. Never focus or
+    # click a generic window to recover a lost verification menu.
+    def fresh_menu():
         if user32.GetForegroundWindow() != official_window.handle:
-            print("VISUAL_2FA_DIAG: verified_host_not_foreground", flush=True)
-            return False
-    except Exception:
+            return []
+        cs = get_controls()
+        if not any(getattr(c.element_info, "control_type", "") == "MenuItem"
+                   and c.is_visible() and c.is_enabled() for c in cs):
+            return []
+        return cs
+
+    if not fresh_menu():
+        print("VISUAL_2FA_DIAG: verified_menu_not_foreground", flush=True)
         return False
     try:
         engine = RapidOCR()
     except Exception:
         print("VISUAL_2FA_DIAG: vision_model_not_available", flush=True)
         return False
-
     confirmed = None
     for attempt in range(2):
+        controls = fresh_menu()
+        if not controls:
+            print("VISUAL_2FA_DIAG: menu_changed_before_capture", flush=True)
+            return False
         snapshot = None
         for backend in ("dxgi", "winrt"):
             try:
@@ -153,7 +180,7 @@ def try_visual_email(official_window, controls):
             print("VISUAL_2FA_DIAG: WGC_DXGI_capture_unavailable", flush=True)
             return False
         image, region = snapshot
-        candidates, wrappers = _target_rects(controls, region)
+        candidates, _ = _target_rects(controls, region)
         if not candidates:
             return False
         try:
@@ -161,26 +188,27 @@ def try_visual_email(official_window, controls):
         except Exception:
             print("VISUAL_2FA_DIAG: OCR_failed", flush=True)
             return False
-        # No OCR text, even partial/masked email, is ever logged.
-        index = unique_ocr_target(words, candidates)
-        print("VISUAL_2FA_DIAG: detected_lines=%d unique_email_target=%s pass=%d" %
-              (len(words), index is not None, attempt + 1), flush=True)
-        if index is None or (confirmed is not None and confirmed != index):
+        index, counts = inspect_ocr_targets(words, candidates)
+        print("VISUAL_2FA_DIAG: detected_lines=%d explicit=%d outside=%d ambiguous=%d low_confidence=%d unique_email_target=%s pass=%d" %
+              (len(words), counts["explicit"], counts["outside"], counts["ambiguous"],
+               counts["low_confidence"], index is not None, attempt+1), flush=True)
+        if index is None:
             return False
-        confirmed = index
+        current = candidates[index]
+        if confirmed is not None and current != confirmed:
+            return False
+        confirmed = current
         time.sleep(.5)
-
     try:
-        target = wrappers[confirmed]
-        r = target.rectangle()
-        typ, x0, y0, x1, y1 = candidates[confirmed]
-        if (abs(r.left-x0) > 8 or abs(r.top-y0) > 8
-                or abs(r.right-x1) > 8 or abs(r.bottom-y1) > 8):
+        # Recheck official origin, menu state, exact physical bounds and
+        # visibility immediately before the single permitted input action.
+        candidates, wrappers = _target_rects(fresh_menu(), region)
+        indices = [i for i, candidate in enumerate(candidates) if candidate == confirmed]
+        if len(indices) != 1 or user32.GetForegroundWindow() != official_window.handle:
             return False
-        if user32.GetForegroundWindow() != official_window.handle:
-            return False
+        typ, x0, y0, x1, y1 = confirmed
         click_abs((x0+x1)//2, (y0+y1)//2)
-        print("VISUAL_2FA_EMAIL_CLICKED: unique OCR label + UIA bounds + two fresh frames + SendInput", flush=True)
+        print("VISUAL_2FA_EMAIL_CLICKED: unique OCR label + stable live menu + two fresh frames", flush=True)
         return True
     except Exception:
         return False
