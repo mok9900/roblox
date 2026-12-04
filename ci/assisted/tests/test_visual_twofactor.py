@@ -71,6 +71,51 @@ class VisualCandidateTest(unittest.TestCase):
 
 
 
+class ExactVisualMenuTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [("MenuItem", 220, 210, 580, 256),
+                     ("MenuItem", 220, 260, 580, 306)]
+
+    def test_residual_login_label_does_not_poison_real_choice(self):
+        self.assertEqual(pick([
+            ("Username, email, or phone", .99, 300, 400, 520, 420),
+            ("Email", .98, 280, 220, 340, 244)
+        ], self.rows), 0)
+
+    def test_unrelated_explicit_label_outside_menu_is_not_a_target(self):
+        result, counts = module.inspect_ocr_targets([
+            ("Email verification", .99, 280, 150, 420, 170),
+            ("Email", .98, 280, 220, 340, 244)
+        ], self.rows)
+        self.assertEqual(result, 0)
+        self.assertEqual(counts["outside"], 1)
+
+    def test_generic_email_sentence_not_accepted(self):
+        for name in ("Username, email, or phone", "Check your email", "Change email",
+                     "Email address", "Login with email or phone"):
+            self.assertIsNone(pick([(name,.99,280,220,420,244)],self.rows))
+
+    def test_nonmethod_button_never_selected(self):
+        self.assertIsNone(pick([("Email",.99,280,220,340,244)],
+                               [("Button",220,210,580,256)]))
+
+    def test_counts_distinguish_low_confidence_from_outside(self):
+        result, counts = module.inspect_ocr_targets([
+            ("Email",.75,280,220,340,244),
+            ("Email verification",.95,280,150,420,170)
+        ],self.rows)
+        self.assertIsNone(result)
+        self.assertEqual(counts["low_confidence"],1)
+        self.assertEqual(counts["outside"],1)
+
+    def test_disabled_row_is_not_a_candidate(self):
+        from types import SimpleNamespace
+        row = SimpleNamespace(element_info=SimpleNamespace(control_type="MenuItem"),
+            is_visible=lambda:True,is_enabled=lambda:False,
+            rectangle=lambda:SimpleNamespace(left=220,top=210,right=580,bottom=256))
+        self.assertEqual(module._target_rects([row],(0,0,1000,800)),([],[]))
+
+
 class BrowserFocusGuardTest(unittest.TestCase):
     def setUp(self):
         import ast
