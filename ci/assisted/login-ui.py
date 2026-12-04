@@ -633,7 +633,20 @@ def visual_email_choice():
         _, win = select_challenge_host(edge, studio, mode)
         if win is None:
             return False
-        return try_visual_email(win, challenge_controls())
+        # Keep the same verified host pinned throughout the two-frame probe.
+        def fresh_controls():
+            if not win.is_visible():
+                return []
+            if mode == "browser" and not verified_edge_origin(win):
+                return []
+            if mode == "native":
+                if psutil.Process(win.element_info.process_id).name().lower() != "robloxstudiobeta.exe":
+                    return []
+                return [c for c in win.descendants() if c.is_visible()]
+            bounds = win.rectangle()
+            return [c for c in win.descendants()
+                    if c.is_visible() and in_browser_content(c.rectangle(), bounds)]
+        return try_visual_email(win, fresh_controls)
     except Exception:
         print("VISUAL_2FA_DIAG: safe_visual_discovery_unavailable", flush=True)
         return False
