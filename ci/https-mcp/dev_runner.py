@@ -21,7 +21,18 @@ MAX_HOP=7
 def now_ms():
     return int(time.time()*1000)
 
-def session_plan(hours,sid,end,hop,edits,now):
+# Single-machine mode uses the job's measured remaining budget, not a fresh
+# six-hour clock after login. Reserve cleanup time before the hosted job limit.
+MAX_MACHINE_MS=358*60000
+
+def session_plan(hours,sid,end,hop,edits,now,machine_deadline=None):
+    if hours==0:
+        if sid or end or hop!=0 or edits:
+            raise ValueError("maximum machine mode requires one initial read-only runner")
+        if type(machine_deadline) is not int or not now<machine_deadline<=now+MAX_MACHINE_MS:
+            raise ValueError("invalid remaining machine budget")
+        return {"session_id":str(uuid.uuid4()),"session_end":machine_deadline,
+                "deadline":machine_deadline,"hop":0,"hours":0,"allow_edits":False}
     if not 1<=hours<=24 or not 0<=hop<=MAX_HOP:
         raise ValueError("invalid development duration or hop")
     if edits and hours>4:
@@ -78,8 +89,8 @@ def execute(job,session):
 
 def smoke_target(universe,place,hop,edits,hours):
     if not universe and not place:return None
-    if not universe or hop!=0 or edits or hours!=1:
-        raise ValueError("place smoke requires one initial read-only hour")
+    if not universe or hop!=0 or edits or hours not in (0,1):
+        raise ValueError("place smoke requires initial read-only single-machine or one-hour mode")
     target={"universe_id":exact_id(universe)}
     if place:target["place_id"]=exact_id(place)
     return target
@@ -121,7 +132,8 @@ def main():
     end=int(os.environ.get("RS_DEV_SESSION_END","") or 0)
     hop=int(os.environ.get("RS_DEV_HOP","") or 0)
     edits=os.environ.get("RS_DEV_ALLOW_EDITS","false").lower()=="true"
-    session_plan(hours,sid,end,hop,edits,now_ms())
+    machine_deadline=int(os.environ["RS_MACHINE_DEADLINE_MS"]) if hours==0 else None
+    session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline)
     target=smoke_target(os.environ.get("RS_DEV_SMOKE_UNIVERSE",""),os.environ.get("RS_DEV_SMOKE_PLACE",""),hop,edits,hours)
     if args.validate_only:return
     client=Runner()
@@ -141,7 +153,7 @@ def main():
                 raise RuntimeError("selected place disappeared after smoke")
             if proof.get("selected_place"):
                 print("RS_DEVELOPMENT_CLOUD_READ_PROOF_VERIFIED",flush=True)
-        plan=session_plan(hours,sid,end,hop,edits,now_ms())
+        plan=session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline)
         registration={k:plan[k] for k in ("session_id","session_end","deadline","allow_edits")}
         registration.update(proof=proof,catalog=session.visible_catalog())
         if client.post("/development/register",registration).get("registered") is not True:
