@@ -66,7 +66,7 @@ def execute(job,session):
     try:
         if a["name"]=="verify_ci_studio":
             if a["arguments"]:raise ValueError("unexpected arguments")
-            proof=session.verify()
+            proof=session.verify_development()
             result={"content":[{"type":"text","text":json.dumps(proof)}],"isError":not proof["verified"]}
         else:
             result=session.invoke(a["name"],a["arguments"])
@@ -102,7 +102,7 @@ def smoke_place(session,target,now=time.monotonic,sleep=time.sleep):
             if not isinstance(studio_id,str) or not studio_id:return "RS_PLACE_SMOKE_NOT_VERIFIED"
             try:
                 state=session.invoke("get_studio_state",{"studio_id":studio_id})
-                if not isinstance(state,dict) or state.get("isError") or not isinstance(state.get("content"),list):
+                if not isinstance(state,dict) or state.get("isError") or not isinstance(state.get("content"),list) or not any(isinstance(item,dict) and item.get("type")=="text" and isinstance(item.get("text"),str) and item["text"].strip() for item in state["content"]):
                     return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
                 return "RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED"
             except Exception:return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
@@ -130,9 +130,17 @@ def main():
         if not proof["verified"]:raise RuntimeError("official fixture unavailable")
         session.invoke("list_roblox_studios",{})
         if target:
-            print(smoke_place(session,target),flush=True)
-            proof=session.verify()
-            if not proof["verified"]:raise RuntimeError("local fixture unavailable after place smoke")
+            outcome=smoke_place(session,target)
+            print(outcome,flush=True)
+            proof=session.verify_development(startup_wait=30)
+            if not proof["verified"]:
+                print("RS_DEVELOPMENT_NO_VERIFIED_TARGET",flush=True)
+                raise RuntimeError("no verified target after place smoke")
+            if outcome=="RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED" and proof.get("selected_place",{}).get("status")!="opened":
+                print("RS_DEVELOPMENT_SELECTED_PLACE_NO_LONGER_VERIFIED",flush=True)
+                raise RuntimeError("selected place disappeared after smoke")
+            if proof.get("selected_place"):
+                print("RS_DEVELOPMENT_CLOUD_READ_PROOF_VERIFIED",flush=True)
         plan=session_plan(hours,sid,end,hop,edits,now_ms())
         registration={k:plan[k] for k in ("session_id","session_end","deadline","allow_edits")}
         registration.update(proof=proof,catalog=session.visible_catalog())
