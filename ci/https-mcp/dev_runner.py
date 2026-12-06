@@ -102,6 +102,7 @@ def smoke_place(session,target,now=time.monotonic,sleep=time.sleep):
     except Exception:
         return "RS_PLACE_SMOKE_OPEN_FAILED"
     deadline=now()+100
+    read_failures=0
     while True:
         if not isinstance(result,dict) or result.get("isError"):return "RS_PLACE_SMOKE_OPEN_FAILED"
         value=result.get("structuredContent",{})
@@ -113,14 +114,20 @@ def smoke_place(session,target,now=time.monotonic,sleep=time.sleep):
             if not isinstance(studio_id,str) or not studio_id:return "RS_PLACE_SMOKE_NOT_VERIFIED"
             try:
                 state=session.invoke("get_studio_state",{"studio_id":studio_id})
-                if not isinstance(state,dict) or state.get("isError") or not isinstance(state.get("content"),list) or not any(isinstance(item,dict) and item.get("type")=="text" and isinstance(item.get("text"),str) and item["text"].strip() for item in state["content"]):
-                    return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
-                return "RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED"
-            except Exception:return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
-        if value.get("status")!="opening" or now()>=deadline:return "RS_PLACE_SMOKE_NOT_VERIFIED"
+                if isinstance(state,dict) and not state.get("isError") and isinstance(state.get("content"),list) and any(isinstance(item,dict) and item.get("type")=="text" and isinstance(item.get("text"),str) and item["text"].strip() for item in state["content"]):
+                    return "RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED"
+            except Exception:
+                pass
+            read_failures+=1
+            if read_failures>=4 or now()>=deadline:
+                return "RS_PLACE_SMOKE_NATIVE_READ_FAILED"
+        elif value.get("status") not in ("opening","not_verified") or (value.get("status")=="not_verified" and read_failures==0):
+            return "RS_PLACE_SMOKE_NOT_VERIFIED"
+        if now()>=deadline:
+            return "RS_PLACE_SMOKE_NATIVE_READ_FAILED" if read_failures else "RS_PLACE_SMOKE_NOT_VERIFIED"
         sleep(min(5,max(0,deadline-now())))
         try:result=session.invoke("get_open_place_status",{})
-        except Exception:return "RS_PLACE_SMOKE_NOT_VERIFIED"
+        except Exception:return "RS_PLACE_SMOKE_NATIVE_READ_FAILED" if read_failures else "RS_PLACE_SMOKE_NOT_VERIFIED"
 
 def main():
     hosted_only()
