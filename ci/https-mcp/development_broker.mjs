@@ -9,7 +9,14 @@ const isObject=v=>v&&typeof v==="object"&&!Array.isArray(v);
 const bytes=v=>new TextEncoder().encode(JSON.stringify(v)).length;
 const reply=(v,status=200)=>({status,value:v});
 const error=(s,status=409)=>reply({error:s},status);
-function verified(v){return isObject(v)&&v.verified===true&&v.matching_local_fixtures===1&&v.source==="official_studio_mcp";}
+export function verifiedDevelopmentProof(v,edits=false){
+  if(!isObject(v)||v.verified!==true||v.source!=="official_studio_mcp")return false;
+  if(!Object.hasOwn(v,"selected_place"))return v.matching_local_fixtures===1;
+  const p=v.selected_place;
+  const exactId=x=>typeof x==="string"&&/^[1-9][0-9]{0,19}$/.test(x)&&BigInt(x)<=18446744073709551615n;
+  return edits===false&&v.read_only===true&&(v.matching_local_fixtures===0||v.matching_local_fixtures===1)&&
+    isObject(p)&&p.status==="opened"&&exactId(p.universe_id)&&exactId(p.place_id);
+}
 function validCatalog(c,edits){
   if(!Array.isArray(c)||c.length>READ.size+EDIT.size)return false;
   const seen=new Set();
@@ -38,7 +45,7 @@ export class DevelopmentBroker {
   }
   register(id,b){
     this.clean();const now=this.now();
-    if(!RUN.test(id)||!isObject(b)||!UUID.test(b.session_id)||!Number.isSafeInteger(b.session_end)||b.session_end<=now||b.session_end>now+MAX_SESSION||!Number.isSafeInteger(b.deadline)||b.deadline<=now||b.deadline>b.session_end||typeof b.allow_edits!=="boolean"||!verified(b.proof)||!validCatalog(b.catalog,b.allow_edits))return error("Invalid registration",400);
+    if(!RUN.test(id)||!isObject(b)||!UUID.test(b.session_id)||!Number.isSafeInteger(b.session_end)||b.session_end<=now||b.session_end>now+MAX_SESSION||!Number.isSafeInteger(b.deadline)||b.deadline<=now||b.deadline>b.session_end||typeof b.allow_edits!=="boolean"||!verifiedDevelopmentProof(b.proof,b.allow_edits)||!validCatalog(b.catalog,b.allow_edits))return error("Invalid registration",400);
     if(this.session&&(this.session.id!==b.session_id||this.session.end!==b.session_end||this.session.edits!==b.allow_edits))return error("Another bounded session is active");
     if(!this.session){
       this.session={id:b.session_id,end:b.session_end,edits:b.allow_edits};
