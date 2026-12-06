@@ -1,5 +1,5 @@
 // Private owner-authenticated MCP relay; v1 proof plus bounded v2 development sessions.
-import {DurableDevelopmentRelay} from "./development_broker.mjs";
+import {DurableDevelopmentRelay,verifiedDevelopmentProof} from "./development_broker.mjs";
 const HOST = "roblox-mcp.parcel-mcp-seojun.workers.dev";
 const URL_BASE = "https://" + HOST;
 const GH_ISSUER = "https://token.actions.githubusercontent.com";
@@ -95,6 +95,8 @@ export async function attachPlaceStatus(proof,catalog,dev){
   if(proof?.isError||!Array.isArray(proof?.content)||proof.content.length!==1||proof.content[0]?.type!=="text")return proof;
   let base;
   try{base=JSON.parse(proof.content[0].text);}catch{return proof;}
+  // A fresh cloud proof already includes the exact selected Place; no second RPC is necessary.
+  if(verifiedDevelopmentProof(base)&&base.selected_place)return proof;
   if(!validResult(base)||!base.verified||!catalog.some(t=>t.name==="get_open_place_status"))return proof;
   let selected={status:"unavailable"};
   try{
