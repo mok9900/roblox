@@ -16,6 +16,22 @@ class DevRunnerTests(unittest.TestCase):
         self.assertIsNone(successor_payload({**q,"hop":7}))
         self.assertIsNone(successor_payload({**q,"deadline":q["session_end"]}))
 
+    def test_max_machine_mode_uses_remaining_budget_and_never_rolls(self):
+        now=1000000
+        end=now+358*60000
+        p=session_plan(0,"",0,0,False,now,end)
+        self.assertEqual(p["deadline"],end)
+        self.assertEqual(p["session_end"],end)
+        self.assertIsNone(successor_payload(p))
+        later=session_plan(0,"",0,0,False,now+1200000,end)
+        self.assertEqual(later["deadline"],end)
+    def test_max_machine_rejects_missing_expired_or_excess_budget(self):
+        now=1000000
+        for end in (None,now-1,now,now+358*60000+1,True):
+            with self.assertRaises(ValueError):session_plan(0,"",0,0,False,now,end)
+        for sid,end,hop,edits in (("old",0,0,False),("",100,0,False),("",0,1,False),("",0,0,True)):
+            with self.assertRaises(ValueError):session_plan(0,sid,end,hop,edits,now,now+3600000)
+
     def test_edit_session_cannot_roll_or_exceed_four_hours(self):
         with self.assertRaises(ValueError):session_plan(24,"",0,0,True,1000)
         p=session_plan(4,"",0,0,True,1000)
@@ -37,6 +53,7 @@ class PlaceSmokeTests(unittest.TestCase):
     def test_only_explicit_initial_read_only_one_hour(self):
         self.assertIsNone(smoke_target("","",0,False,1))
         self.assertEqual(smoke_target("111","222",0,False,1),{"universe_id":"111","place_id":"222"})
+        self.assertEqual(smoke_target("111","222",0,False,0),{"universe_id":"111","place_id":"222"})
         for a in (("","222",0,False,1),("111","",1,False,1),("111","",0,True,1),("111","",0,False,5),("--task","",0,False,1)):
             with self.assertRaises(ValueError):smoke_target(*a)
     def test_exact_place_and_native_read_once(self):
