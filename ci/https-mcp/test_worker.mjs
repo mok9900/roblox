@@ -244,3 +244,22 @@ test("place status refuses malformed results and preserves fixture proof",async(
   const idle=await attachPlaceStatus(original,cat,{fetch:async()=>Response.json({result:{structuredContent:{status:"idle"}}})});
   assert.deepEqual(JSON.parse(idle.content[0].text).selected_place,{status:"idle"});
 });
+
+test("cloud-only proof admits exact read-only development session, never edits",()=>{
+  const cloud={verified:true,matching_local_fixtures:0,source:"official_studio_mcp",read_only:true,selected_place:{status:"opened",universe_id:"111",place_id:"222"}};
+  const {reg}=devScenario();
+  for(const p of [ {...cloud,read_only:false},{...cloud,matching_local_fixtures:2},{...cloud,selected_place:{...cloud.selected_place,status:"opening"}},{...cloud,selected_place:{...cloud.selected_place,place_id:"18446744073709551616"}},{...cloud,selected_place:{...cloud.selected_place,place_id:222}} ]){
+    const b=new DevelopmentBroker({now:()=>1000});
+    assert.equal(b.register("100:1",{...reg,proof:p}).status,400);
+  }
+  const b=new DevelopmentBroker({now:()=>1000});
+  assert.equal(b.register("100:1",{...reg,proof:cloud,allow_edits:true}).status,400);
+  assert.equal(b.register("100:1",{...reg,proof:cloud}).status,200);
+  assert.equal(b.request({name:"multi_edit",arguments:{}}).status,403);
+});
+test("fresh selected Place proof is returned directly, without a redundant broker request",async()=>{
+  const cloud={verified:true,matching_local_fixtures:0,source:"official_studio_mcp",read_only:true,selected_place:{status:"opened",universe_id:"111",place_id:"222"}};
+  const result={content:[{type:"text",text:JSON.stringify(cloud)}],isError:false};
+  const dev={fetch:async()=>{throw Error("unexpected second request");}};
+  assert.deepEqual(await attachPlaceStatus(result,[{name:"get_open_place_status"}],dev),result);
+});
