@@ -11,9 +11,9 @@ on:
           - windows-2022
           - windows-2025
       dev_hours:
-        description: 'Development session duration (1-24 hours; local edits max 4)'
+        description: '0 = maximum time on one hosted runner (read-only); 1-24 = bounded hours; local edits max 4'
         type: number
-        default: 4
+        default: 0
       dev_allow_local_edits:
         description: 'Allow local fixture edits; disables automatic handoff until checkpoint transfer exists'
         type: boolean
@@ -51,7 +51,7 @@ jobs:
     name: Ephemeral Windows Roblox Studio → Cloudflare HTTPS relay
     # No local/self-hosted runner or persistent Windows machine.
     runs-on: ${{ inputs.windows_runner || 'windows-2022' }}
-    timeout-minutes: 330
+    timeout-minutes: 360
     env:
       RS_DEV_HOURS: ${{ inputs.dev_hours }}
       RS_DEV_ALLOW_EDITS: ${{ inputs.dev_allow_local_edits }}
@@ -65,6 +65,11 @@ jobs:
       CONTROL_PLANE_API_KEY: ${{ secrets.OPENAI_TUNNEL_RUNTIME_KEY }}
       CONTROL_PLANE_TUNNEL_ID: ${{ secrets.OPENAI_TUNNEL_ID }}
     steps:
+      - name: Record hosted machine deadline with two-minute cleanup reserve
+        shell: pwsh
+        run: |
+          $deadline = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + (358 * 60000)
+          "RS_MACHINE_DEADLINE_MS=$deadline" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Checkout currently tested Studio automation branch
         uses: actions/checkout@v4
         with:
