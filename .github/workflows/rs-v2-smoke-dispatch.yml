@@ -13,7 +13,7 @@ concurrency:
 jobs:
   launch:
     if: >-
-      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify stable official email menu and exact place'
+      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify deployed cloud-only selected Place session registration'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
