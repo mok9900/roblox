@@ -123,6 +123,33 @@ class StudioSession:
                 return {"verified":count==1,"matching_local_fixtures":count,"source":"official_studio_mcp"}
             time.sleep(min(5,max(0,deadline-time.monotonic())))
 
+    def verify_development(self, startup_wait=0):
+        """Fresh proof of the local fixture or the explicitly selected read-only place."""
+        deadline=time.monotonic()+min(60,max(0,startup_wait))
+        while True:
+            payload=self.snapshot()
+            count=local_fixture_count(payload)
+            records=fixture_records(payload)
+            local_ok=(count==1 and len(records)==1 and isinstance(records[0].get("id"),str)
+                      and bool(records[0]["id"]))
+            cloud=verified_cloud_record(payload,self.opener.target) if self.opener and self.opener.target else None
+            if count<=1 and count==len(records) and cloud is not None:
+                if not local_ok or cloud["id"]!=records[0]["id"]:
+                    try:
+                        state=self.invoke("get_studio_state",{"studio_id":cloud["id"]})
+                        content=state.get("content")
+                        if not state.get("isError") and isinstance(content,list) and any(
+                            isinstance(item,dict) and item.get("type")=="text" and
+                            isinstance(item.get("text"),str) and item["text"].strip() for item in content):
+                            return {"verified":True,"matching_local_fixtures":count,"source":"official_studio_mcp",
+                                    "selected_place":{"status":"opened","universe_id":self.opener.target[0],
+                                                      "place_id":self.opener.target[1]},"read_only":True}
+                    except Exception:
+                        pass
+            if local_ok or time.monotonic()>=deadline:
+                return {"verified":local_ok,"matching_local_fixtures":count,"source":"official_studio_mcp"}
+            time.sleep(min(5,max(0,deadline-time.monotonic())))
+
     def resolve_root(self,universe,payload):
         try:
             return public_root(universe)
