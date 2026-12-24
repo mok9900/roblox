@@ -1,0 +1,1 @@
+Temporary encrypted test inputs only. The original and rebuilt APK stay private; the runner verifies both against exact SHA-256 digests. No third-party APK is to be committed unencrypted or published as an artifact.
