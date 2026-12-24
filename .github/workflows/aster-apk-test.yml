@@ -2,21 +2,102 @@ name: AsTeR APK validation
 on:
   push:
     branches: [aster-ai-les-test]
+    paths: ['apk-test/**']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: aster-les-test
+  cancel-in-progress: true
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Android tools and APK inputs
+      - name: Check APK integrity, signatures, alignment and preserved code
         run: |
-          set -eu
-          SDK="${ANDROID_HOME}/build-tools"
-          BT=$(find "$SDK" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$BT/apksigner" version
-          test -f apk-test/AsTeR_Ai_Les.apk || { echo "::error::APK input not uploaded"; exit 1; }
-          "$BT/apksigner" verify --verbose --print-certs apk-test/AsTeR_Ai_Les.apk
-          "$BT/zipalign" -c -P 16 4 apk-test/AsTeR_Ai_Les.apk
-          "$BT/aapt" dump badging apk-test/AsTeR_Ai_Les.apk
+          set -euo pipefail
+          original=apk-test/original.apk
+          candidate=apk-test/AsTeR_Ai_Les.apk
+          test -s "$original" && test -s "$candidate" || { echo "::error::Original and modified APK inputs are required"; exit 1; }
+          mkdir -p evidence
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs "$original" > evidence/original-signature.txt
+          "$BT/apksigner" verify --verbose --print-certs "$candidate" > evidence/candidate-signature.txt
+          "$BT/zipalign" -c -P 16 4 "$candidate" | tee evidence/alignment.txt
+          "$BT/aapt" dump badging "$original" > evidence/original-badging.txt
+          "$BT/aapt" dump badging "$candidate" > evidence/candidate-badging.txt
+          "$BT/aapt" dump permissions "$original" > evidence/original-permissions.txt
+          "$BT/aapt" dump permissions "$candidate" > evidence/candidate-permissions.txt
+          diff -u evidence/original-permissions.txt evidence/candidate-permissions.txt
+          grep -Fx "application-label:'AsTeR Ai Les'" evidence/candidate-badging.txt
+          sha256sum "$original" "$candidate" > evidence/sha256.txt
+          python3 - <<'PY'
+          import pathlib, re, zipfile, hashlib
+          paths = [pathlib.Path('apk-test/original.apk'), pathlib.Path('apk-test/AsTeR_Ai_Les.apk')]
+          with zipfile.ZipFile(paths[0]) as a, zipfile.ZipFile(paths[1]) as b:
+              for z in (a,b):
+                  assert z.testzip() is None
+                  assert len(z.namelist()) == len(set(z.namelist())), 'Duplicate ZIP entry'
+              def code(z):
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()
+                          if n == 'AndroidManifest.xml' or re.fullmatch(r'classes[0-9]*\.dex', n) or n.startswith('lib/') and n.endswith('.so')}
+              assert code(a) == code(b), 'Manifest or executable content changed'
+              diff = [n for n in sorted(set(a.namelist())|set(b.namelist()))
+                      if n not in a.namelist() or n not in b.namelist() or a.read(n)!=b.read(n)]
+              pathlib.Path('evidence/changed-entries.txt').write_text('\n'.join(diff)+'\n')
+          print('Original manifest, DEX and native libraries identical')
+          PY
+          diff -u <(grep '^package:' evidence/original-badging.txt) <(grep '^package:' evidence/candidate-badging.txt)
+      - name: Boot disposable Android emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          SDK=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          "$SDK" --sdk_root="$ANDROID_HOME" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/aster-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$(dirname "$SDK")/avdmanager" create avd -n aster-qa -p "$ANDROID_AVD_HOME/aster-qa.avd" -k 'system-images;android-35;google_apis;x86_64' --force
+          if [[ ! -s "$ANDROID_AVD_HOME/aster-qa.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/aster-qa.avd" > "$ANDROID_AVD_HOME/aster-qa.ini"
+          fi
+          nohup "$ANDROID_HOME/emulator/emulator" -avd aster-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 180 adb -s emulator-5554 wait-for-device
+          timeout 240 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          adb -s emulator-5554 shell input keyevent 82
+      - name: Install and launch both APKs independently
+        run: |
+          set -euo pipefail
+          a() { "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 "$@"; }
+          test "$(a shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          a shell getprop ro.build.version.sdk > evidence/android-api.txt
+          for variant in original candidate; do
+            case "$variant" in original) file=apk-test/original.apk;; candidate) file=apk-test/AsTeR_Ai_Les.apk;; esac
+            pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "evidence/$variant-badging.txt")
+            activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "evidence/$variant-badging.txt")
+            test -n "$pkg" && test -n "$activity"
+            a logcat -c
+            a install --no-incremental "$file" | tee "evidence/$variant-install.txt"
+            grep -Fx Success "evidence/$variant-install.txt"
+            a shell am start -W -n "$pkg/$activity" | tee "evidence/$variant-launch.txt"
+            grep -E 'Status: ok' "evidence/$variant-launch.txt"
+            sleep 5
+            a shell pidof "$pkg" | tee "evidence/$variant-pid.txt"
+            test -s "evidence/$variant-pid.txt"
+            a logcat -d -b crash > "evidence/$variant-crash.txt"
+            a exec-out screencap -p > "evidence/$variant-screen.png"
+            a shell uiautomator dump /sdcard/aster-qa.xml
+            a pull /sdcard/aster-qa.xml "evidence/$variant-ui.xml"
+            if grep -F "Process: $pkg," "evidence/$variant-crash.txt"; then exit 1; fi
+            a uninstall "$pkg"
+          done
+          echo "INSTALL_AND_LAUNCH_PASS (not full GPS behavior verification)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aster-les-test-evidence
+          path: evidence/
+          if-no-files-found: warn
