@@ -1,0 +1,22 @@
+name: AsTeR APK validation
+on:
+  push:
+    branches: [aster-ai-les-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Android tools and APK inputs
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME}/build-tools"
+          BT=$(find "$SDK" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$BT/apksigner" version
+          test -f apk-test/AsTeR_Ai_Les.apk || { echo "::error::APK input not uploaded"; exit 1; }
+          "$BT/apksigner" verify --verbose --print-certs apk-test/AsTeR_Ai_Les.apk
+          "$BT/zipalign" -c -P 16 4 apk-test/AsTeR_Ai_Les.apk
+          "$BT/aapt" dump badging apk-test/AsTeR_Ai_Les.apk
