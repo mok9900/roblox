@@ -15,6 +15,19 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Decrypt isolated test inputs
+        env:
+          APK_TRANSFER_KEY: ${{ secrets.ASTER_LES_QA_TRANSFER_1224 }}
+        run: |
+          set -euo pipefail
+          test -n "$APK_TRANSFER_KEY"
+          for name in original AsTeR_Ai_Les; do
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:APK_TRANSFER_KEY -in "apk-test/$name.apk.enc" -out "apk-test/$name.apk"
+          done
+          sha256sum -c <<'SHA'
+          d75388e5464ba98b1446c1cd44847cdf3307138543c5860d78f6d2b14f162245  apk-test/original.apk
+          b26613e5798c5b82142c84d4cda521bb3513036ca47643ae5238fb044a91d4e6  apk-test/AsTeR_Ai_Les.apk
+          SHA
       - name: Check APK integrity, signatures, alignment and preserved code
         run: |
           set -euo pipefail
