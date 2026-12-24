@@ -2,7 +2,7 @@ name: AsTeR APK validation
 on:
   push:
     branches: [aster-ai-les-test]
-    paths: ['apk-test/**']
+    paths: ['apk-test/*.apk.enc']
   workflow_dispatch:
 permissions:
   contents: read
