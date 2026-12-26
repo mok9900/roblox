@@ -91,6 +91,17 @@ class PlaceOpeningTests(unittest.TestCase):
             for name in ("multi_edit","open_cloud_invoke","execute_luau"):
                 with self.assertRaises(ValueError):s.invoke(name,{"studio_id":"cloud-id"})
             with self.assertRaises(ValueError):s.invoke("get_studio_state",{"studio_id":"unrelated"})
+    def test_selected_place_never_falls_back_to_local_or_rediscovers(self):
+        session,launcher=self.setup_session()
+        with session as s:
+            s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
+            s.child.records=[record()]
+            self.assertFalse(s.verify_development()["verified"])
+            s.child.records.append(self.cloud())
+            s.snapshot=Mock(wraps=s.snapshot)
+            self.assertTrue(s.verify_development()["verified"])
+            s.snapshot.assert_called_once()
+            launcher.assert_called_once()
     def test_cloud_only_remains_verified_after_local_fixture_disappears(self):
         session,_=self.setup_session()
         with session as s:
@@ -107,7 +118,7 @@ class PlaceOpeningTests(unittest.TestCase):
             s.child.records=[self.cloud(),self.cloud(id="duplicate")]
             self.assertFalse(s.verify_development()["verified"])
             s.child.records=[self.cloud()]
-            s.invoke=Mock(return_value={"content":[]})
+            s._invoke_native=Mock(return_value={"content":[]})
             self.assertFalse(s.verify_development()["verified"])
     def test_never_launch_twice_and_never_accept_wrong_place(self):
         session,launcher=self.setup_session()
