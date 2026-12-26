@@ -1,0 +1,63 @@
+{
+  "server": "roblox-studio-relay",
+  "endpoint": "https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp",
+  "transport": "streamable-http",
+  "protocol_versions": [
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25"
+  ],
+  "source": "worker.mjs@c6c25cf",
+  "static_tools": [
+    {
+      "name": "verify_ci_studio",
+      "description": "Read-only live proof of the official Studio MCP on the GitHub-hosted Windows runner; does not edit or publish.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_studio_tools",
+      "description": "List the tools of the active verified Studio development session, including owner-selected place tools when available.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "call_studio_tool",
+      "description": "Invoke a tool in the active verified catalog. Cloud places are read-only; local edits require explicit session opt-in. Requires the current Studio ID where applicable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "arguments"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "live_catalog_observed": false,
+  "live_catalog_observed_at": null,
+  "live_catalog_run_id": null,
+  "live_catalog_tools": []
+}

@@ -1,6 +1,21 @@
 # AI agent handoff — Roblox Studio MCP automation
 
-> **For the next AI coding assistant:** Read the live work queue in [GitHub Issue #1](https://github.com/mok9900/roblox/issues/1) **FIRST**. Never assume the snapshot is current: fetch latest GitHub Actions run/jobs/logs and inspect the feature branch before editing or running anything.
+> **For the next AI coding assistant:** Read the live work queue in [GitHub Issue #1](https://github.com/mok9900/roblox/issues/1) **FIRST**. Never assume any snapshot is current: fetch latest GitHub Actions runs/jobs/logs and inspect both `main` and `feature/studio-openai-tunnel-assisted` before editing or running anything.
+
+## Antigravity Handoff Checkpoint — 2026-12-26 KST
+
+- **Primary active transport:** Cloudflare Workers HTTPS MCP Relay (`https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp`, Worker `roblox-mcp` v10) protected by Cloudflare Access Managed OAuth + DCR and GitHub OIDC (`roblox-workers-relay-dev.yml`).
+- **Dual-branch model (DO NOT MERGE):**
+  - `main`: Cloudflare HTTPS MCP relay (`ci/https-mcp/*`), live dispatch workflows (`.github/workflows/roblox-workers-relay-dev.yml`, `roblox-workers-relay-live.yml`), Antigravity workspace plugin (`.agents/plugins/roblox-studio-mcp/`), and project documentation (`GEMINI.md`, `docs/*`).
+  - `feature/studio-openai-tunnel-assisted`: Windows Studio install, official login/2FA, Baseplate fixture, first-party `AssistantSettings` MCP opt-in, and token priming (`ci/assisted/*`). Live workflows on `main` check out `feature` for Studio setup and copy `main`'s `ci/https-mcp/*.py` relay code.
+  - **Untouched branches:** Never modify or merge `aster-ai-les-test` (unrelated APK project) or `experiment/roblox-studio-actions-20261116`.
+- **Antigravity MCP setup:** Project plugin configured at `.agents/plugins/roblox-studio-mcp/` targeting `roblox-studio-relay`. Cloudflare Access DCR `allowed_uris` updated additively to include `https://antigravity.google/oauth-callback`. See [`docs/ANTIGRAVITY_SETUP.md`](docs/ANTIGRAVITY_SETUP.md).
+- **Latest verified evidence (2026-12-26):**
+  - Local Level 0–2 regressions passed: `main@c6c25cf` Python 38/38 + Node Worker 19/19; `feature@3983944` Python 158/158 + PowerShell AST parse 14/14.
+  - Latest CI no-auth regression: Run `#51911014701` (`main@c6c25cf`, success).
+  - Latest completed live authenticated dev run: Run `#47607869216` (2026-12-06, `3d261f4`, success — login/2FA, local Baseplate, official `mcp.bat`, `RS_DEVELOPMENT_REGISTERED`, 1h deadline; `RS_PLACE_SMOKE_NATIVE_READ_FAILED` occurred during transient `cloud_records` gap; Dec 26 commits `37449fe`/`2e6c1fb`/`c6c25cf` await live verification).
+  - OpenAI Secure MCP Tunnel (`Roblox_Studio` ChatGPT app) remains blocked on ChatGPT/OpenAI Platform UI tunnel workspace binding.
+- **Documentation index:** [`GEMINI.md`](GEMINI.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/MCP_INVENTORY.md`](docs/MCP_INVENTORY.md), [`docs/MCP_TOOL_SCHEMAS.json`](docs/MCP_TOOL_SCHEMAS.json), [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md), [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md), [`docs/RECOVERY.md`](docs/RECOVERY.md), [`docs/TASK_STATE.md`](docs/TASK_STATE.md), [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/ANTIGRAVITY_SETUP.md`](docs/ANTIGRAVITY_SETUP.md).
 
 ## Non-negotiable owner requirements
 - Use **GitHub-managed Windows Actions runners** only (`windows-2022`, `windows-2025`). **No self-hosted runner, no local desktop runner, no personal PC/VM.**

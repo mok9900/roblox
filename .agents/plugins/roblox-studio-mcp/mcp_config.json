@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "roblox-studio-relay": {
+      "serverUrl": "https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp"
+    }
+  }
+}
