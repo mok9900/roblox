@@ -136,7 +136,7 @@ class StudioSession:
             if count<=1 and count==len(records) and cloud is not None:
                 if not local_ok or cloud["id"]!=records[0]["id"]:
                     try:
-                        state=self.invoke("get_studio_state",{"studio_id":cloud["id"]})
+                        state=self._invoke_native("get_studio_state",{"studio_id":cloud["id"]},payload)
                         content=state.get("content")
                         if not state.get("isError") and isinstance(content,list) and any(
                             isinstance(item,dict) and item.get("type")=="text" and
@@ -146,6 +146,8 @@ class StudioSession:
                                                       "place_id":self.opener.target[1]},"read_only":True}
                     except Exception:
                         pass
+            if self.opener and self.opener.target:
+                local_ok=False
             if local_ok or time.monotonic()>=deadline:
                 return {"verified":local_ok,"matching_local_fixtures":count,"source":"official_studio_mcp"}
             time.sleep(min(5,max(0,deadline-time.monotonic())))
@@ -181,9 +183,13 @@ class StudioSession:
             payload=self.snapshot()
             value=self.opener.open(args,payload,root_lookup=(lambda u:self.resolve_root(u,payload)) if self.live else None) if name=="open_studio_place" else self.opener.status(payload)
             return {"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value}
+        return self._invoke_native(name,args)
+
+    def _invoke_native(self,name,args,payload=None):
         if name not in self.allowed or name not in self.catalog:
             raise ValueError("tool denied")
-        payload=self.snapshot()
+        if payload is None:
+            payload=self.snapshot()
         count=local_fixture_count(payload)
         records=fixture_records(payload)
         if count!=len(records) or count>1:
