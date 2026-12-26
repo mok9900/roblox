@@ -59,10 +59,18 @@ if ($nativeResult -eq 10) {
 $env:ROBLOX_PRIMARY_SUBMITTED = '1'
 Write-Host 'Continuing official Roblox app approval or encrypted Gmail 2FA.'
 python .\ci\assisted\login-ui.py
-if ($LASTEXITCODE -ne 0) { throw 'Roblox 2FA or Studio login verification not completed.' }
+$loginExit = $LASTEXITCODE
+if ($loginExit -eq 12) {
+    Write-Host 'STUDIO_LOGIN_OPAQUE_UI_VERIFYING_VIA_EDITFILE: 2FA submitted and no challenge remains; verifying signed-in state via isolated local Baseplate EditFile.'
+} elseif ($loginExit -ne 0) {
+    throw 'Roblox 2FA or Studio login verification not completed.'
+}
 Write-Host 'Opening an isolated local Roblox-owned Baseplate fixture with official Studio EditFile CLI.'
 ./ci/assisted/open-test-place-cli.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Could not open local Baseplate test file after Roblox authentication.' }
+if ($loginExit -eq 12) {
+    Write-Host 'EMAIL_2FA_STUDIO_LOGIN_SUCCEEDED: verified via isolated local Baseplate editor.'
+}
 # Roblox deploys Assistant as a built-in OTA plugin. A new disposable
 # Windows runner can open the editor while this bundle is missing or still
 # downloading. Log only generic file counts, never folder contents.

@@ -10,9 +10,9 @@ import unittest
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "login-ui.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 selectors = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu", "success", "safe_poll_detail")]
+             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu", "success", "safe_poll_detail", "opaque_studio_ready")]
 constants = [n for n in tree.body if isinstance(n, ast.Assign)
-             and any(isinstance(t, ast.Name) and t.id in ("NAV", "START_PAGE_NAV", "UNAUTH_PROMPT", "CHALLENGE", "SAFE_POLL_TYPES", "SAFE_POLL_UI_HINTS") for t in n.targets)]
+             and any(isinstance(t, ast.Name) and t.id in ("NAV", "START_PAGE_NAV", "UNAUTH_PROMPT", "CHALLENGE", "EXPIRED", "SAFE_POLL_TYPES", "SAFE_POLL_UI_HINTS") for t in n.targets)]
 
 
 class Control:
@@ -58,6 +58,7 @@ find_browser_handoff = scope["find_browser_handoff"]
 find_protocol_consent = scope["find_protocol_consent"]
 studio_success = scope["success"]
 safe_poll_detail = scope["safe_poll_detail"]
+opaque_studio_ready = scope["opaque_studio_ready"]
 
 
 
@@ -533,6 +534,23 @@ class StudioPostLoginVerificationTest(unittest.TestCase):
         self.assertIn("modal", detail)
         self.assertNotIn("secretuser", detail)
         self.assertNotIn("example.com", detail)
+
+    def test_opaque_studio_tree_without_challenge_or_errors_is_eligible_for_editfile_proof(self):
+        studio_cs = [Control("Group", "") for _ in range(33)] + [Control("Pane", "")]
+        edge_cs = [Control("Text", "Redirecting to Roblox Studio"), Control("Document", "")]
+        self.assertTrue(opaque_studio_ready(studio_cs, edge_cs))
+
+    def test_opaque_studio_rejects_small_tree_or_interactive_login_controls(self):
+        self.assertFalse(opaque_studio_ready([Control("Group", "") for _ in range(10)], []))
+        studio_with_btn = [Control("Group", "") for _ in range(25)] + [Control("Button", "Log In")]
+        self.assertFalse(opaque_studio_ready(studio_with_btn, []))
+
+    def test_opaque_studio_rejects_active_2fa_error_or_captcha_in_edge(self):
+        studio_cs = [Control("Group", "") for _ in range(33)] + [Control("Pane", "")]
+        self.assertFalse(opaque_studio_ready(studio_cs, [Control("Edit", "Verification Code")]))
+        self.assertFalse(opaque_studio_ready(studio_cs, [Control("Text", "Invalid code. Please try again.")]))
+        self.assertFalse(opaque_studio_ready(studio_cs, [Control("Text", "2-Step Verification")]))
+        self.assertFalse(opaque_studio_ready(studio_cs, [Control("Text", "Arkose Captcha")]))
 
 
 if __name__ == "__main__":
