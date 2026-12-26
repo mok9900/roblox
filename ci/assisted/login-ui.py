@@ -47,6 +47,33 @@ CODE = re.compile(r"(?:verification code|email code|enter code|security code|"
 VERIFY = re.compile(r"^(?:verify|confirm|continue|submit|next|인증|확인|계속|다음)$", re.I)
 LOGIN = re.compile(r"^(?:log in|login|sign in|로그인)$", re.I)
 NAV = frozenset(("file", "view", "test", "model", "파일", "보기", "테스트", "모델"))
+START_PAGE_NAV = frozenset((
+    "my experiences", "my games", "shared with me", "recent", "templates",
+    "archive", "create new experience", "new experience", "baseplate",
+    "classic baseplate", "flat terrain", "open from file", "open from roblox",
+    "plugins", "내 체험", "내 게임", "나와 공유됨", "최근", "템플릿",
+    "보관함", "새 체험 만들기", "파일에서 열기", "플러그인",
+))
+UNAUTH_PROMPT = re.compile(
+    r"^(?:log in|login|sign in|sign up|create account|forgot password|"
+    r"로그인|회원가입|비밀번호 찾기)$",
+    re.I,
+)
+SAFE_POLL_TYPES = frozenset((
+    "Button", "Edit", "Text", "MenuItem", "TabItem", "ListItem", "TreeItem",
+    "Hyperlink", "Pane", "Custom", "Window", "Document", "Group", "Image",
+    "CheckBox", "RadioButton", "ComboBox",
+))
+SAFE_POLL_UI_HINTS = (
+    ("log_in", re.compile(r"\b(?:log ?in|sign ?in)\b|로그인", re.I)),
+    ("sign_up", re.compile(r"\b(?:sign ?up|create account)\b|회원가입", re.I)),
+    ("verify", re.compile(r"\b(?:verify|confirm|submit)\b|인증|확인", re.I)),
+    ("continue", re.compile(r"\b(?:continue|next|start|done)\b|계속|다음", re.I)),
+    ("error", re.compile(r"\b(?:error|invalid|incorrect|failed|something went wrong|unable to)\b|오류|잘못|실패", re.I)),
+    ("expired", re.compile(r"\b(?:expired|try again|retry|resend|too many)\b|만료|다시 시도|재전송", re.I)),
+    ("modal", re.compile(r"\b(?:ok|close|skip|dismiss|accept|agree|got it|welcome|update)\b|닫기|건너뛰기|동의", re.I)),
+    ("home", re.compile(r"^(?:home|new|settings|avatar|search|create|홈|설정|아바타|검색)$", re.I)),
+)
 
 
 def windows():
@@ -225,11 +252,37 @@ def challenge_controls():
 def success(cs):
     names = [label(c) for c in cs]
     nav = any(n in NAV for n in names)
+    start_hits = {n for n in names if n in START_PAGE_NAV}
     auth_fields = any(ctype(c) == "Edit" and
                       re.search(r"password|비밀번호|username|user name|email|이메일|인증 코드|verification code", label(c))
                       for c in cs)
+    unauth_buttons = any(
+        ctype(c) in ("Button", "Hyperlink", "MenuItem") and UNAUTH_PROMPT.fullmatch(label(c))
+        for c in cs
+    )
     still_challenged = any(CHALLENGE.search(n) for n in names)
-    return nav and not auth_fields and not still_challenged
+    return (nav or len(start_hits) >= 2) and not auth_fields and not unauth_buttons and not still_challenged
+
+
+def safe_poll_detail(cs):
+    """Privacy-safe structural and allowlisted UI hints; never prints raw text."""
+    type_counts = {}
+    for c in cs:
+        t = str(ctype(c) or "Other")
+        if t not in SAFE_POLL_TYPES:
+            t = "Other"
+        type_counts[t] = type_counts.get(t, 0) + 1
+    top_types = ",".join(
+        "%s:%d" % (k, v)
+        for k, v in sorted(type_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]
+    )
+    names = [label(c) for c in cs if label(c)]
+    start_hits = sorted({n for n in names if n in START_PAGE_NAV})[:8]
+    ui_hints = sorted({tag for tag, pat in SAFE_POLL_UI_HINTS if any(pat.search(n) for n in names)})[:8]
+    return (
+        "STUDIO_AUTH_SAFE_DETAIL: types=%s start_hits=%s ui_hints=%s"
+        % (top_types or "none", ",".join(start_hits) or "none", ",".join(ui_hints) or "none")
+    )
 
 
 def find_button(cs, pattern):
@@ -369,6 +422,7 @@ def await_studio(deadline):
             challenge = any(CHALLENGE.search(label(c)) for c in cs)
             print("STUDIO_AUTH_SAFE_POLL: studio_controls=%d nav_count=%d auth_edits=%d challenge_ui=%s handoff_clicked=%s" %
                   (len(cs),len(nav),auth,challenge,handoff_clicked),flush=True)
+            print(safe_poll_detail(cs), flush=True)
             last_diag=now
         time.sleep(2)
     return False

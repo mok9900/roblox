@@ -10,7 +10,9 @@ import unittest
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "login-ui.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 selectors = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu")]
+             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu", "success", "safe_poll_detail")]
+constants = [n for n in tree.body if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id in ("NAV", "START_PAGE_NAV", "UNAUTH_PROMPT", "CHALLENGE", "SAFE_POLL_TYPES", "SAFE_POLL_UI_HINTS") for t in n.targets)]
 
 
 class Control:
@@ -48,12 +50,14 @@ scope = {
     "challenge_controls": lambda: scope["_controls"],
 
 }
-exec(compile(ast.Module(body=selectors, type_ignores=[]), str(SOURCE), "exec"), scope)
+exec(compile(ast.Module(body=constants + selectors, type_ignores=[]), str(SOURCE), "exec"), scope)
 find_email_method = scope["find_email_method"]
 in_browser_content = scope["in_browser_content"]
 find_code_edit = scope["find_code_edit"]
 find_browser_handoff = scope["find_browser_handoff"]
 find_protocol_consent = scope["find_protocol_consent"]
+studio_success = scope["success"]
+safe_poll_detail = scope["safe_poll_detail"]
 
 
 
@@ -475,6 +479,60 @@ class BrowserGeometryTest(unittest.TestCase):
     def test_outside_window_excluded(self):
         self.assertFalse(in_browser_content(Rect(1170,300,1300,350),
                                             Rect(0,0,1024,768)))
+
+
+class StudioPostLoginVerificationTest(unittest.TestCase):
+    def test_classic_nav_still_passes(self):
+        cs = [Control("MenuItem", "File"), Control("MenuItem", "View")]
+        self.assertTrue(studio_success(cs))
+
+    def test_modern_start_page_two_distinct_markers_pass(self):
+        cs = [
+            Control("TabItem", "My Experiences"),
+            Control("TabItem", "Templates"),
+            Control("Button", "Home"),
+        ]
+        self.assertTrue(studio_success(cs))
+
+    def test_single_start_page_marker_alone_is_rejected(self):
+        cs = [Control("TabItem", "Templates"), Control("Button", "Home")]
+        self.assertFalse(studio_success(cs))
+
+    def test_start_page_with_login_button_is_rejected(self):
+        cs = [
+            Control("TabItem", "My Experiences"),
+            Control("TabItem", "Templates"),
+            Control("Button", "Log In"),
+        ]
+        self.assertFalse(studio_success(cs))
+
+    def test_start_page_with_auth_edit_or_challenge_is_rejected(self):
+        self.assertFalse(studio_success([
+            Control("TabItem", "My Experiences"),
+            Control("TabItem", "Templates"),
+            Control("Edit", "Verification Code"),
+        ]))
+        self.assertFalse(studio_success([
+            Control("TabItem", "My Experiences"),
+            Control("TabItem", "Templates"),
+            Control("Text", "2-Step Verification"),
+        ]))
+
+    def test_error_modal_is_rejected_and_safe_detail_never_leaks_pii(self):
+        cs = [
+            Control("Text", "Something went wrong for secretuser@example.com"),
+            Control("Button", "Try Again"),
+            Control("Button", "OK"),
+        ]
+        self.assertFalse(studio_success(cs))
+        detail = safe_poll_detail(cs)
+        self.assertIn("STUDIO_AUTH_SAFE_DETAIL:", detail)
+        self.assertIn("Button:2", detail)
+        self.assertIn("error", detail)
+        self.assertIn("expired", detail)
+        self.assertIn("modal", detail)
+        self.assertNotIn("secretuser", detail)
+        self.assertNotIn("example.com", detail)
 
 
 if __name__ == "__main__":
