@@ -238,6 +238,20 @@ class InputFocusWaitTest(unittest.TestCase):
         self.assertFalse(self.wait(12,self.url,0))
         self.scope["activate_input"].assert_not_called()
         self.scope["click_center"].assert_not_called()
+    def test_initial_foreground_drop_uses_single_guarded_refocus(self):
+        self.scope["user32"].GetForegroundWindow.side_effect=[99,12,12]
+        self.field.has_keyboard_focus.side_effect=[False,True]
+        self.assertTrue(self.wait(12,self.url,0))
+        self.scope["fresh_form"].assert_any_call(12,self.url,False,True)
+        self.scope["activate_input"].assert_called_once_with(self.field)
+        self.scope["click_center"].assert_not_called()
+    def test_initial_refocus_failure_fails_closed_without_typing_or_retry(self):
+        self.scope["user32"].GetForegroundWindow.return_value=99
+        self.scope["fresh_form"].return_value=None
+        self.assertFalse(self.wait(12,self.url,0))
+        self.scope["fresh_form"].assert_called_once_with(12,self.url,False,True)
+        self.scope["activate_input"].assert_not_called()
+        self.scope["click_center"].assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

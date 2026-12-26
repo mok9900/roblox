@@ -156,19 +156,27 @@ def fresh_form(hwnd,expected_url,require_enabled=False,allow_refocus=False):
     """Never use stale UIA elements or switch to another window or URL."""
     form=browser_form()
     if not form:
+        print("ROBLOX_BROWSER_FRESH_FORM_FAIL: reason=no_form",flush=True)
         return None
     win,edits=form
-    if win.handle!=hwnd or not expected_url or verified_browser_url(win)!=expected_url:
+    if win.handle!=hwnd:
+        print("ROBLOX_BROWSER_FRESH_FORM_FAIL: reason=hwnd_mismatch",flush=True)
+        return None
+    if not expected_url or verified_browser_url(win)!=expected_url:
+        print("ROBLOX_BROWSER_FRESH_FORM_FAIL: reason=url_mismatch",flush=True)
         return None
     target,_,_=submit_target(win,edits[1],require_enabled=require_enabled)
     if target is None:
+        print("ROBLOX_BROWSER_FRESH_FORM_FAIL: reason=no_submit",flush=True)
         return None
     if user32.GetForegroundWindow()!=hwnd:
         if not allow_refocus or not focus_studio(win):
+            print("ROBLOX_BROWSER_FRESH_FORM_FAIL: reason=foreground_lost",flush=True)
             return None
         # Activation may have changed the document. Resolve it again.
         return fresh_form(hwnd,expected_url,require_enabled,False)
     if verified_browser_url(win)!=expected_url or user32.GetForegroundWindow()!=hwnd:
+        print("ROBLOX_BROWSER_FRESH_FORM_FAIL: reason=reverify_failed",flush=True)
         return None
     return win,edits,target
 
@@ -182,9 +190,14 @@ def wait_input_focus(hwnd,expected_url,index,timeout=8.0):
     deadline=time.monotonic()+timeout
     activated=False
     clicked=False
+    refocus_used=False
     fallback_at=0
     while time.monotonic()<deadline:
-        current=fresh_form(hwnd,expected_url)
+        if not activated and not refocus_used and user32.GetForegroundWindow()!=hwnd:
+            refocus_used=True
+            current=fresh_form(hwnd,expected_url,False,True)
+        else:
+            current=fresh_form(hwnd,expected_url)
         if current is None:
             return False
         win,edits,_=current
