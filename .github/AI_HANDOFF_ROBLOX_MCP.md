@@ -260,3 +260,19 @@ GitHub-hosted authenticated [run 44954027272](https://github.com/mok9900/roblox/
 - Confirmed from OpenAI current documentation: [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) → ChatGPT Plugins → `+` → `Add custom MCP server` → `Connection: Tunnel`, select existing tunnel or use its confirmed ID; ChatGPT workspace association and `Tunnels Read + Use` are separate from control-plane polling. Existing intended tunnel display name: `Roblox Studio MCP Auto Chatgpt with GitHub Action`.
 - No authenticated Studio run or new plugin release launched this check, because it would only repeat unchanged app binding and a disconnected client. Next actionable step is to examine and correct **the actual ChatGPT private plugin's Tunnel Connection** and the OpenAI Platform tunnel's workspace associations, using a signed-in ChatGPT/Platform session. GitHub connector and Plugin Creator only expose the alias package, not the hidden binding; do not claim to have fixed it from those. Keep GitHub-hosted Windows only, no fixed 24h cooldown, no overlapping official logins, no secret/OTP/identity logging.
 - AFTER confirmed mapping correction: run the existing 5 credential-free hosted Windows jobs; start exactly one authenticated hosted main workflow run; while the runner is alive call `list_roblox_studios`; require the actual local `ci_only_baseplate_test`, `persistedToCloud=false`, and one harmless read-only tool call before marking Issue #1 complete.
+
+
+## 2026-12-26 KST — Google Antigravity Handoff Pointer
+
+- Project handover to Google Antigravity completed without merging `main` and `feature/studio-openai-tunnel-assisted` (both branches remain intentionally separated; `main` hosts the Cloudflare HTTPS MCP Relay & live dispatch workflows, while this branch hosts Windows Studio login/2FA/MCP preference setup under `ci/assisted/*`).
+- Local Level 0–2 regressions on this branch (`3983944282127ba2331bdc3e31da840e944119de`): `158/158` Python unit tests passed and `14/14` PowerShell scripts passed AST syntax validation (`ocr_runtime_smoke.py` skipped locally).
+- Authoritative cross-client documentation, Antigravity workspace plugin configuration (`.agents/plugins/roblox-studio-mcp/`), error classification, test matrix, recovery runbook, and security controls now live on `main`:
+  - [`AGENTS.md`](https://github.com/mok9900/roblox/blob/main/AGENTS.md)
+  - [`GEMINI.md`](https://github.com/mok9900/roblox/blob/main/GEMINI.md)
+  - [`docs/ARCHITECTURE.md`](https://github.com/mok9900/roblox/blob/main/docs/ARCHITECTURE.md)
+  - [`docs/MCP_INVENTORY.md`](https://github.com/mok9900/roblox/blob/main/docs/MCP_INVENTORY.md)
+  - [`docs/TEST_RESULTS.md`](https://github.com/mok9900/roblox/blob/main/docs/TEST_RESULTS.md)
+  - [`docs/KNOWN_ISSUES.md`](https://github.com/mok9900/roblox/blob/main/docs/KNOWN_ISSUES.md)
+  - [`docs/TASK_STATE.md`](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md)
+  - [`docs/ANTIGRAVITY_SETUP.md`](https://github.com/mok9900/roblox/blob/main/docs/ANTIGRAVITY_SETUP.md)
+- Always refresh [GitHub Issue #1](https://github.com/mok9900/roblox/issues/1) and live GitHub Actions runs before dispatching any authenticated workflow.
