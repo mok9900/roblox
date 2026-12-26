@@ -4,10 +4,11 @@
 
 Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - bounded rolling handoff`) via `workflow_dispatch` on `main`.
 
-### Pre-Dispatch Safety Checklist
-1. Verify **zero** active or queued Studio workflow runs exist (`/actions/runs?status=in_progress` and `?status=queued`).
-2. Verify no unexpected commits were pushed to `main` or `feature/studio-openai-tunnel-assisted`.
-3. Never dispatch overlapping authenticated sessions or retry a failed login without a grounded code change.
+### Pre-Dispatch Safety Checklist (Enforced Automatically by `auth_guard.py`)
+1. `roblox-workers-relay-dev.yml` now pins fresh dispatches to concurrency group `rs-dev-initial-0` (fixing the prior `github.run_id` bypass) and runs `python ci/https-mcp/auth_guard.py --check` BEFORE Gmail preflight or Roblox login.
+2. `auth_guard.py` fails closed with exit `41` (`AUTH_GUARD_OVERLAPPING_RUN_DETECTED`) if ANY run across `roblox-workers-relay-dev.yml`, `roblox-workers-relay-live.yml`, or `roblox-studio-hosted-mcp.yml` is active/queued, and fails closed with exit `42` (`AUTH_GUARD_COOLDOWN_ACTIVE`) if `>= 2` consecutive authenticated runs failed within 60 minutes (override only via explicit `override_auth_cooldown=true` after owner review; overlap lock can never be overridden).
+3. To resume a previously blocked session after cooldown clears, pass `resume_from_run_id=<prior_run_id>` alongside the intended read-only inputs (`dev_hours`, `dev_smoke_universe`, `dev_smoke_place`).
+4. For `DEVICE_APPROVAL_REQUIRED`, the runner waits up to `device_approval_wait_seconds` (default 180s, max 300s) for the owner to approve on their trusted Roblox mobile app and resumes the same job automatically. See [`docs/AUTH_ARCHITECTURE.md`](AUTH_ARCHITECTURE.md).
 
 ### Dispatch Modes
 - **Local Baseplate Verification (default safe test):**

@@ -37,6 +37,7 @@
 - StudioMCP local WebSocket token enforcement (`%LOCALAPPDATA%\Roblox\StudioMCP\auth.token`) is preserved intact via first-party priming (`bootstrap-studio-mcp-auth.ps1`), never disabled.
 
 ## 3. Operational Boundaries
-- Official Roblox login and 2FA flows are respected; CAPTCHA/security challenges fail closed with zero bypass attempts.
+- Official Roblox login and 2FA flows are respected; confirmed CAPTCHA (`exit 31`), rate limiting (`exit 32`), passkey/security key (`exit 34`), Quick Login (`exit 34`), and unclassified embedded iframes (`exit 35`) fail closed with zero bypass, zero CAPTCHA solving, and zero auth cookie/token copying.
+- Quick Login 6-character codes grant full account access and are strictly prohibited from being logged in public GitHub Actions logs, Issues, or Artifacts.
 - Read-only by default: automated verification uses only the pinned local `ci_only_baseplate_test` fixture; cloud Places require explicit owner approval and are never mutated or published.
-- Single-instance / non-overlapping concurrency prevents parallel login attempts and protects account security.
+- Dual-layer duplicate login & retry protection: fixed workflow concurrency (`rs-dev-initial-0`) plus cross-workflow overlap lock and 60-minute consecutive-failure cooldown (`ci/https-mcp/auth_guard.py`) executed before any Roblox authentication. See [`docs/AUTH_ARCHITECTURE.md`](AUTH_ARCHITECTURE.md).

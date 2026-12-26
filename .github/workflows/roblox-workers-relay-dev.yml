@@ -38,12 +38,24 @@ on:
         description: 'Optional exact place ID; otherwise resolve the root place'
         type: string
         default: ''
+      device_approval_wait_seconds:
+        description: 'Bounded wait (30-300s) for official Roblox second-device approval before resuming'
+        type: number
+        default: 180
+      override_auth_cooldown:
+        description: 'Explicitly override recent-failure cooldown after verifying account state (never overrides active overlap lock)'
+        type: boolean
+        default: false
+      resume_from_run_id:
+        description: 'Optional prior blocked/interrupted run ID being resumed'
+        type: string
+        default: ''
 permissions:
   contents: read
   id-token: write
   actions: write
 concurrency:
-  group: rs-dev-${{ inputs.dev_session_id || github.run_id }}-${{ inputs.dev_hop }}
+  group: rs-dev-${{ inputs.dev_session_id || 'initial' }}-${{ inputs.dev_hop || '0' }}
   cancel-in-progress: false
 
 jobs:
@@ -60,6 +72,9 @@ jobs:
       RS_DEV_HOP: ${{ inputs.dev_hop }}
       RS_DEV_SMOKE_UNIVERSE: ${{ inputs.dev_smoke_universe }}
       RS_DEV_SMOKE_PLACE: ${{ inputs.dev_smoke_place }}
+      RS_WINDOWS_RUNNER: ${{ inputs.windows_runner || 'windows-2022' }}
+      RS_OVERRIDE_AUTH_COOLDOWN: ${{ inputs.override_auth_cooldown }}
+      RS_RESUME_FROM_RUN_ID: ${{ inputs.resume_from_run_id }}
       ROBLOX_USERNAME: ${{ secrets.ROBLOX_USERNAME }}
       ROBLOX_PASSWORD: ${{ secrets.ROBLOX_PASSWORD }}
       CONTROL_PLANE_API_KEY: ${{ secrets.OPENAI_TUNNEL_RUNTIME_KEY }}
@@ -83,9 +98,13 @@ jobs:
           persist-credentials: false
       - name: Copy relay source and verify OIDC before authentication
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force ci/https-mcp | Out-Null
           Copy-Item _relay/ci/https-mcp/*.py ci/https-mcp/
+          python ci/https-mcp/auth_guard.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'RS_DEV_AUTH_GUARD_BLOCKED' }
           python ci/https-mcp/dev_runner.py --validate-only
           if ($LASTEXITCODE -ne 0) { throw 'RS_DEV_INPUT_INVALID' }
           @'
@@ -154,6 +173,7 @@ jobs:
           GMAIL_OAUTH_CLIENT_ID: ${{ secrets.GMAIL_OAUTH_CLIENT_ID }}
           GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.GMAIL_OAUTH_CLIENT_SECRET }}
           GMAIL_OAUTH_REFRESH_TOKEN: ${{ secrets.GMAIL_OAUTH_REFRESH_TOKEN }}
+          ROBLOX_DEVICE_APPROVAL_WAIT_SECONDS: ${{ inputs.device_approval_wait_seconds }}
           ROBLOX_MCP_SETUP_ONLY: '1'
         run: ./ci/assisted/session.ps1
       - name: Serve verified development session and hand off before deadline

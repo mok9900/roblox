@@ -33,6 +33,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'STUDIO_SESSION_REGRESSION_FAILED' }
           python ci/https-mcp/test_dev_runner.py
           if ($LASTEXITCODE -ne 0) { throw 'DEV_RUNNER_REGRESSION_FAILED' }
+          python ci/https-mcp/test_auth_guard.py
+          if ($LASTEXITCODE -ne 0) { throw 'AUTH_GUARD_REGRESSION_FAILED' }
 
       - uses: actions/setup-node@v4
         with:

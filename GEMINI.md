@@ -20,6 +20,6 @@ Operate official Roblox Studio MCP on **GitHub-hosted Windows Actions runners** 
 - Work queue & history: [GitHub Issue #1](https://github.com/mok9900/roblox/issues/1)
 - Root handoff: [`AGENTS.md`](AGENTS.md)
 - Feature runbook: `.github/AI_HANDOFF_ROBLOX_MCP.md` on `feature/studio-openai-tunnel-assisted`
-- Architecture & state: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/TASK_STATE.md`](docs/TASK_STATE.md), [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md), [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md)
+- Architecture & state: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/AUTH_ARCHITECTURE.md`](docs/AUTH_ARCHITECTURE.md), [`docs/TASK_STATE.md`](docs/TASK_STATE.md), [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md), [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md)
 - Antigravity MCP config & setup: [`.agents/plugins/roblox-studio-mcp/mcp_config.json`](.agents/plugins/roblox-studio-mcp/mcp_config.json), [`docs/ANTIGRAVITY_SETUP.md`](docs/ANTIGRAVITY_SETUP.md)
 - Operations & security: [`docs/RECOVERY.md`](docs/RECOVERY.md), [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/MCP_INVENTORY.md`](docs/MCP_INVENTORY.md)
