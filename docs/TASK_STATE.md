@@ -10,12 +10,12 @@
 | :-: | :--- | :---: | :--- |
 | 1 | Environment setup (Git, `gh` CLI, Python/PyJWT, Node, repo clone + feature worktree) | **DONE** | `gh` v2.108.0 installed; `C:\Users\PC\.gemini\antigravity\scratch\roblox` cloned; zero active CI runs verified. |
 | 2 | Level 0–2 local regressions (`main` + `feature`) | **DONE** | `main@c6c25cf`: Python 38/38 + Node 19/19 PASS. `feature@3983944`: Python 158/158 + PS1 AST 14/14 PASS. CI `#51911014701` PASS. |
-| 3 | Cloudflare Access DCR whitelist for Antigravity | **DONE** | Added `https://antigravity.google/oauth-callback` additively to `Roblox MCP private OAuth` (verified zero unintended diff). |
-| 4 | Antigravity workspace plugin & comprehensive handoff docs | **DONE** | Created `.agents/plugins/roblox-studio-mcp/*`, `GEMINI.md`, `docs/*`, updated `AGENTS.md` and feature `.github/AI_HANDOFF_ROBLOX_MCP.md`. |
-| 5 | Antigravity OAuth sign-in (`roblox-studio-relay`) | **PENDING (User Action)** | User must open `C:\Users\PC\.gemini\antigravity\scratch\roblox` as workspace and authenticate `roblox-studio-relay` via Cloudflare Access. |
-| 6 | Live Run A (Levels 3–8: local `ci_only_baseplate_test`, Antigravity live read-only MCP call) | **PENDING** | Blocked on Step 5 user OAuth completion. |
-| 7 | Live Run A (Level 9: ChatGPT `rstest` live call during same session) | **PENDING** | Historical pass in Run `#46124366775`; re-verify during Live Run A with user call. |
-| 8 | Live Run B (Level 10: owner-approved Place auto-open + max-duration hold + reconnect) | **PENDING** | Awaiting explicit user confirmation of target Place (`111509469183927` / universe `10754452512` or new ID/URL) and Run A completion. |
+| 3 | Cloudflare Access DCR whitelist for Antigravity | **DONE** | Added both official Antigravity callbacks (`https://antigravity.google/oauth-callback` & `https://antigravity.google.com/oauth/callback`) additively to `Roblox MCP private OAuth` (verified zero unintended diff). |
+| 4 | Antigravity global & workspace MCP config + handoff docs | **DONE** | Registered `roblox-studio-relay` in global `~/.gemini/config/mcp_config.json` (refreshed via `RefreshMcpServers`), preserved workspace plugin `.agents/plugins/roblox-studio-mcp/*`, updated `AGENTS.md`, `GEMINI.md`, `docs/*`, and feature `.github/AI_HANDOFF_ROBLOX_MCP.md`. |
+| 5 | Antigravity OAuth sign-in (`roblox-studio-relay`) | **IN PROGRESS (User Action)** | User to click **Plugins → Installed → MCP Servers → `roblox-studio-relay` → Authenticate** (refresh/restart App if UI cache hasn't picked up `~/.gemini/config/mcp_config.json` yet) and complete Cloudflare Access code paste. |
+| 6 | Live Run A (Levels 3–8: local `ci_only_baseplate_test`, max single-runner duration `dev_hours=0`, Antigravity live read-only MCP call) | **IN PROGRESS (Owner Approved)** | Owner approved Live Run A & max-duration retention (`dev_hours=0`, ~358 min). |
+| 7 | Live Run A (Level 9: ChatGPT `rstest` live call during same session) | **PENDING** | Historical pass in Run `#46124366775`; re-verify during active runner session with user call. |
+| 8 | Live Run B / Approved Place read-only open (Level 10: Universe `10754452512` / Place `111509469183927`) | **PENDING (Owner Approved)** | Owner explicitly approved read-only open of Universe `10754452512` / Place `111509469183927` without modifying original Place. |
 | 9 | OpenAI Secure MCP Tunnel (`Roblox_Studio` ChatGPT app) | **BLOCKED (External UI)** | Requires user action in signed-in ChatGPT Plugins UI (`Connection: Tunnel` → `Roblox Studio MCP Auto Chatgpt with GitHub Action`) and OpenAI Platform workspace binding. |
 | 10 | GitHub Issue #1 update & final handover | **IN PROGRESS** | Post milestone update after setup commit and after each live run. |
 

@@ -18,8 +18,9 @@
 - Redirect URI allowlist (`dynamic_client_registration.allowed_uris`):
   - `https://chatgpt.com/connector_platform_oauth_redirect`
   - `https://chatgpt.com/connector/oauth/*`
-  - `https://antigravity.google/oauth-callback` (added 2026-12-26)
-  - `allow_any_on_localhost`: `false`, `allow_any_on_loopback`: `false` (if Antigravity requires loopback OAuth callback during sign-in, enabling loopback fallback must be explicitly documented here while preserving the owner-only Access email policy).
+  - `https://antigravity.google/oauth-callback` (added 2026-12-26 for local App/CLI/IDE)
+  - `https://antigravity.google.com/oauth/callback` (added 2026-12-26 for Remote Agents)
+  - `allow_any_on_localhost`: `false`, `allow_any_on_loopback`: `false` (owner-only Access email policy always enforced).
 - Origin check: Requests with an `Origin` header are restricted to `https://chatgpt.com` or the Worker origin (non-browser clients without `Origin` are permitted).
 
 ### GitHub Runner → Cloudflare Edge (`/development/*`, `/runner/*`)

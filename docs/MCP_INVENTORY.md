@@ -6,7 +6,7 @@
 
 | Identifier | Server URL / Target | Transport | Auth Method | Config Location | Connection Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `roblox-studio-relay` | `https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp` | Streamable HTTP (JSON-RPC 2.0 `POST`) | Cloudflare Access Managed OAuth + DCR (`https://antigravity.google/oauth-callback` whitelisted 2026-12-26) | `.agents/plugins/roblox-studio-mcp/mcp_config.json` | Access configured; awaiting user OAuth sign-in & live runner verification (Level 8 pending) |
+| `roblox-studio-relay` | `https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp` | Streamable HTTP (JSON-RPC 2.0 `POST`) | Cloudflare Access Managed OAuth + DCR (`https://antigravity.google/oauth-callback` & `https://antigravity.google.com/oauth/callback` whitelisted 2026-12-26) | Global `~/.gemini/config/mcp_config.json` (active everywhere, refreshed via `RefreshMcpServers`) + Workspace plugin `.agents/plugins/roblox-studio-mcp/mcp_config.json` (`roblox-studio-mcp_roblox-studio-relay` when workspace open) | Registered & Access configured; awaiting user OAuth sign-in & live runner verification (Level 8 pending) |
 | `cloudflare` (installed plugin) | `https://mcp.cloudflare.com/mcp` | Streamable HTTP | Cloudflare OAuth | Global Antigravity plugin (`cloudflare`) | Connected & verified (2026-12-26) |
 
 ## 2. ChatGPT Private Plugins (Legacy / Parallel Clients)
