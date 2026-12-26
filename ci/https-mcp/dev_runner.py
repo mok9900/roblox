@@ -155,7 +155,9 @@ def main():
             if not proof["verified"]:
                 print("RS_DEVELOPMENT_NO_VERIFIED_TARGET",flush=True)
                 raise RuntimeError("no verified target after place smoke")
-            if outcome=="RS_PLACE_SMOKE_EXACT_NATIVE_READ_VERIFIED" and proof.get("selected_place",{}).get("status")!="opened":
+            selected=proof.get("selected_place") or {}
+            if (proof.get("read_only") is not True or selected.get("status")!="opened"
+                    or any(selected.get(k)!=v for k,v in target.items())):
                 print("RS_DEVELOPMENT_SELECTED_PLACE_NO_LONGER_VERIFIED",flush=True)
                 raise RuntimeError("selected place disappeared after smoke")
             if proof.get("selected_place"):
