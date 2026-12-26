@@ -257,6 +257,11 @@ def main():
     )
     if overlap["blocked"]:
         print(f"AUTH_GUARD_OVERLAPPING_RUN_DETECTED: active_count={overlap['active_count']}", flush=True)
+        try:
+            from status_reporter import report_status
+            report_status("blocked", classification="AUTH_GUARD_OVERLAPPING_RUN_DETECTED", exit_code=41)
+        except Exception:
+            pass
         _write_step_summary(build_resume_summary(
             reason="AUTH_GUARD_OVERLAPPING_RUN_DETECTED",
             current_run_id=current_run_id,
@@ -281,6 +286,11 @@ def main():
             % (cooldown["consecutive_failures"], cooldown["window_minutes"], cooldown["retry_after_minutes"]),
             flush=True,
         )
+        try:
+            from status_reporter import report_status
+            report_status("blocked", classification="AUTH_GUARD_COOLDOWN_ACTIVE", user_action="wait_rate_limit_cooldown", exit_code=42)
+        except Exception:
+            pass
         _write_step_summary(build_resume_summary(
             reason="AUTH_GUARD_COOLDOWN_ACTIVE",
             current_run_id=current_run_id,

@@ -5,7 +5,28 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RUN=/^\d+:\d+$/;
 const READ=new Set(["open_studio_place","get_open_place_status","list_roblox_studios","get_studio_state","search_game_tree","inspect_instance","script_search","script_read","script_grep","get_console_output","screen_capture","list_skills","skill"]);
 const EDIT=new Set(["multi_edit","save_place","start_stop_play","user_mouse_input","user_keyboard_input","character_navigation","generate_procedural_model"]);
+const STAGES=new Set(["preflight","installing_studio","submitting_login","awaiting_email_2fa","awaiting_device_approval","verifying_baseplate","priming_official_mcp","verifying_studio_mcp","opening_place","registered","blocked","deadline_reached","completed"]);
+const CLASSES=new Set(["","NONE","EMAIL_OTP_FORM","EMAIL_METHOD_AVAILABLE","CAPTCHA_CHALLENGE_CONFIRMED","RATE_LIMIT_OR_LOCKOUT","DEVICE_APPROVAL_REQUIRED","PASSKEY_OR_SECURITY_KEY_REQUIRED","QUICK_LOGIN_AVAILABLE","AUTHENTICATOR_APP_REQUIRED","BACKUP_CODE_OR_SMS_REQUIRED","EMBEDDED_CHALLENGE_IFRAME_UNCLASSIFIED","CREDENTIAL_OR_LOGIN_ERROR","UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP","AUTH_GUARD_OVERLAPPING_RUN_DETECTED","AUTH_GUARD_COOLDOWN_ACTIVE","OPAQUE_STUDIO_UI_EDITFILE_VERIFYING"]);
+const ACTIONS=new Set(["","none","approve_on_trusted_roblox_app","wait_cooldown_or_official_user_verification","wait_rate_limit_cooldown","inspect_credentials_or_roblox_status","passkey_not_supported_on_ephemeral_runner","quick_login_requires_private_channel_and_ip_compat","enable_or_select_email_2fa","unconfirmed_embedded_challenge_wait_before_retry","inspect_safe_ui_diagnostics"]);
+const STATUS_KEYS=new Set(["stage","classification","user_action","exit_code","wait_seconds","signals"]);
+const SIGNAL_RE=/^[a-z0-9_]{1,40}$/;
+const STATUS_TTL=24*60*60*1000;
 const isObject=v=>v&&typeof v==="object"&&!Array.isArray(v);
+export function validRunnerStatus(b){
+  if(!isObject(b)||Object.keys(b).some(k=>!STATUS_KEYS.has(k)))return false;
+  if(typeof b.stage!=="string"||!STAGES.has(b.stage))return false;
+  const cls=b.classification??"";
+  if(typeof cls!=="string"||!CLASSES.has(cls))return false;
+  const act=b.user_action??"";
+  if(typeof act!=="string"||!ACTIONS.has(act))return false;
+  const code=b.exit_code??0;
+  if(!Number.isSafeInteger(code)||code<0||code>255)return false;
+  const wait=b.wait_seconds??0;
+  if(!Number.isSafeInteger(wait)||wait<0||wait>600)return false;
+  const sigs=b.signals??[];
+  if(!Array.isArray(sigs)||sigs.length>12||sigs.some(s=>typeof s!=="string"||!SIGNAL_RE.test(s)))return false;
+  return true;
+}
 const bytes=v=>new TextEncoder().encode(JSON.stringify(v)).length;
 const reply=(v,status=200)=>({status,value:v});
 const error=(s,status=409)=>reply({error:s},status);
@@ -30,7 +51,7 @@ export class DevelopmentBroker {
   constructor({now=()=>Date.now(),makeId=()=>crypto.randomUUID(),requestTimeout=60000}={}){
     this.now=now;this.makeId=makeId;this.requestTimeout=requestTimeout;
     this.session=null;this.active=null;this.standby=null;this.pending=null;
-    this.generation=0;this.used=new Set();this.blocked=false;
+    this.generation=0;this.used=new Set();this.blocked=false;this.status=null;
   }
   fresh(r){return !!this.session&&!!r&&this.now()<r.deadline&&this.now()-r.at<=FRESH&&this.now()<this.session.end;}
   promote(){
@@ -42,6 +63,38 @@ export class DevelopmentBroker {
     if(this.session&&this.now()>=this.session.end&&!this.pending){
       this.session=null;this.active=null;this.standby=null;this.used.clear();this.blocked=false;
     }
+    if(this.status&&this.now()-this.status.updated_at>STATUS_TTL){
+      this.status=null;
+    }
+  }
+  reportStatus(id,b){
+    this.clean();
+    if(!RUN.test(id)||!validRunnerStatus(b))return error("Invalid status",400);
+    const now=this.now();
+    this.status={
+      runner_id:id,
+      run_id:id.split(":")[0],
+      stage:b.stage,
+      classification:b.classification||"NONE",
+      user_action:b.user_action||"none",
+      exit_code:b.exit_code??0,
+      wait_seconds:b.wait_seconds??0,
+      signals:Array.isArray(b.signals)?[...b.signals]:[],
+      updated_at:now,
+    };
+    return reply({recorded:true});
+  }
+  getStatus(){
+    this.clean();if(!this.pending)this.promote();
+    const active=this.fresh(this.active);
+    const s=this.status;
+    return reply({
+      runner_active:active,
+      catalog_size:active?this.active.catalog.length:0,
+      session_active:!!this.session&&this.now()<this.session.end,
+      status:s,
+      age_seconds:s?Math.max(0,Math.floor((this.now()-s.updated_at)/1000)):null,
+    });
   }
   register(id,b){
     this.clean();const now=this.now();
@@ -101,14 +154,19 @@ export class DevelopmentBroker {
     });
   }
   snapshot(){
-    return {version:1,session:this.session,active:this.active,standby:this.standby,generation:this.generation,used:[...this.used],blocked:this.blocked,
+    return {version:1,session:this.session,active:this.active,standby:this.standby,generation:this.generation,used:[...this.used],blocked:this.blocked,status:this.status,
       interrupted:this.pending?{id:this.pending.id,runner:this.pending.runner,generation:this.pending.generation,delivered:this.pending.delivered}:null};
   }
   restore(v){
     if(!isObject(v)||v.version!==1||!Number.isSafeInteger(v.generation)||v.generation<0||!Array.isArray(v.used)||v.used.some(x=>!RUN.test(x))||typeof v.blocked!=="boolean")throw Error("Invalid stored development state");
     if(v.session!==null&&(!isObject(v.session)||!UUID.test(v.session.id)||!Number.isSafeInteger(v.session.end)||typeof v.session.edits!=="boolean"))throw Error("Invalid stored session");
     for(const r of [v.active,v.standby])if(r!==null&&(!v.session||!isObject(r)||!RUN.test(r.id)||!v.used.includes(r.id)||!Number.isSafeInteger(r.deadline)||r.deadline>v.session.end||!Number.isSafeInteger(r.at)||!validCatalog(r.catalog,v.session.edits)))throw Error("Invalid stored runner");
-    this.session=v.session;this.active=v.active;this.standby=v.standby;this.used=new Set(v.used);this.generation=v.generation;this.blocked=v.blocked;
+    let restoredStatus=null;
+    if(v.status!==undefined&&v.status!==null){
+      if(!isObject(v.status)||!RUN.test(v.status.runner_id)||!Number.isSafeInteger(v.status.updated_at)||!validRunnerStatus({stage:v.status.stage,classification:v.status.classification,user_action:v.status.user_action,exit_code:v.status.exit_code,wait_seconds:v.status.wait_seconds,signals:v.status.signals}))throw Error("Invalid stored status");
+      restoredStatus=v.status;
+    }
+    this.session=v.session;this.active=v.active;this.standby=v.standby;this.used=new Set(v.used);this.generation=v.generation;this.blocked=v.blocked;this.status=restoredStatus;
     if(v.interrupted){
       // An old request may have reached Studio. Never restore its payload or replay it.
       this.generation++;
@@ -160,7 +218,9 @@ export class DurableDevelopmentRelay {
       }
       return await this.step(b=>{
         if(path==="/development/catalog")return b.catalog();
+        if(path==="/development/status_get")return b.getStatus();
         if(!id)return error("Unauthorized",401);
+        if(path==="/development/status")return b.reportStatus(id,body);
         if(path==="/development/register")return b.register(id,body);
         if(path==="/development/poll")return b.poll(id,body);
         if(path==="/development/result")return b.result(id,body);

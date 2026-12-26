@@ -116,6 +116,7 @@ jobs:
           print('RS_DEV_PREFLIGHT_VERIFIED')
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'RS_DEV_PREFLIGHT_FAILED' }
+          python ci/https-mcp/status_reporter.py --stage preflight
       - name: Fail before Roblox login if required secrets are missing
         shell: pwsh
         env:
@@ -159,7 +160,9 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./ci/assisted/install-windows.ps1
+        run: |
+          python ci/https-mcp/status_reporter.py --stage installing_studio
+          ./ci/assisted/install-windows.ps1
       - name: Install cryptography dependency for legacy helper imports
         shell: pwsh
         run: |
@@ -175,7 +178,9 @@ jobs:
           GMAIL_OAUTH_REFRESH_TOKEN: ${{ secrets.GMAIL_OAUTH_REFRESH_TOKEN }}
           ROBLOX_DEVICE_APPROVAL_WAIT_SECONDS: ${{ inputs.device_approval_wait_seconds }}
           ROBLOX_MCP_SETUP_ONLY: '1'
-        run: ./ci/assisted/session.ps1
+        run: |
+          python ci/https-mcp/status_reporter.py --stage submitting_login
+          ./ci/assisted/session.ps1
       - name: Serve verified development session and hand off before deadline
         shell: pwsh
         env:

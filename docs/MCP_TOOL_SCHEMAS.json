@@ -7,7 +7,7 @@
     "2025-06-18",
     "2025-11-25"
   ],
-  "source": "worker.mjs@c6c25cf",
+  "source": "worker.mjs@v11-status-beacon",
   "static_tools": [
     {
       "name": "verify_ci_studio",
@@ -53,6 +53,20 @@
           "arguments"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_ci_status",
+      "description": "Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     }
   ],

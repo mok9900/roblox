@@ -82,3 +82,16 @@ Implemented on `feature/studio-openai-tunnel-assisted` and wired into `login-ui.
 2. **Cross-workflow overlap lock (`AUTH_GUARD_OVERLAPPING_RUN_DETECTED`, exit `41`):** Runs BEFORE Gmail preflight, Studio install, or Roblox login; blocks if ANY other run across `roblox-workers-relay-dev.yml`, `roblox-workers-relay-live.yml`, or `roblox-studio-hosted-mcp.yml` is active/queued (allowing at most 1 predecessor ONLY for a valid `dev_hop > 0` rolling handoff).
 3. **Consecutive-failure cooldown guard (`AUTH_GUARD_COOLDOWN_ACTIVE`, exit `42`):** Blocks BEFORE login if `>= 2` consecutive failed authenticated runs occurred within the past `60` minutes (reset automatically by any `success`; manual `override_auth_cooldown=true` bypasses cooldown only, never the active overlap lock).
 4. **Structured resume checkpoint (`resume_from_run_id`):** On any pre-login block or fail-closed auth stop, writes exact non-secret resume inputs to `$GITHUB_STEP_SUMMARY` so the interrupted development session (`dev_hours`, `dev_smoke_universe`, `dev_smoke_place`) can be resumed cleanly once the cooldown clears.
+
+---
+
+## 5. Real-Time MCP-Observable Runner Status Beacon (`/development/status` → `get_ci_status`)
+
+GitHub Actions hides live job logs (HTTP 404) until a job exits, which previously prevented any remote MCP client (Antigravity / ChatGPT) from observing live auth prompts or blockers in real time.
+
+- **Runner → Cloudflare Worker (`POST /development/status`):** OIDC-authenticated runner helper (`ci/https-mcp/status_reporter.py`) pushes strictly allowlisted enum payloads (`stage`, `classification`, `user_action`, `exit_code`, `wait_seconds`, short alphanumeric `signals` tags — max 12 items, `^[a-z0-9_]{1,40}$`). Any unrecognized field, URL, email, OTP, or arbitrary text is rejected locally AND rejected with HTTP 400 by `validRunnerStatus()` in `development_broker.mjs`. Beacon failures are strictly non-fatal.
+- **Remote AI → Cloudflare Worker (`get_ci_status` MCP tool):** Always exposed as a static read-only tool even before `dev_runner.py` registers Studio. Returns `{runner_active, catalog_size, session_active, status, age_seconds}` from Durable Object persistent storage (24-hour TTL, survives DO eviction).
+- **Remote-AI Login Resolution Flow (Compliant, Zero Bypass):**
+  1. When `stage == "awaiting_device_approval"`, the calling AI immediately alerts the owner to approve on their trusted Roblox mobile app within `wait_seconds` (default 180s) — the same runner auto-resumes with zero restart.
+  2. When `stage == "blocked"` with `CAPTCHA_CHALLENGE_CONFIRMED` (`31`) or `RATE_LIMIT_OR_LOCKOUT` (`32`), the AI stops cleanly without bypass, token copying, or blind retries and presents exact cooldown / official verification guidance.
+  3. When `stage == "blocked"` with a non-CAPTCHA UI/selector diagnostic (`35`/`37`), the AI pulls the completed safe logs, fixes the selector with unit tests, and re-runs only after CI passes.

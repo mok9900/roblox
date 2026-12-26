@@ -1,8 +1,8 @@
 # Task State & Handoff Tracker
 
-**Last updated:** 2026-12-26 18:55 KST  
-**Active `main` base SHA:** `84da931be4b0e469260e9fdf82c1f41524d2c8ae` (pre-evidence-update)  
-**Active `feature/studio-openai-tunnel-assisted` HEAD:** `9b98df68843723b4f263d2942333d753d8560c8f`
+**Last updated:** 2026-12-26 19:29 KST  
+**Active `main` base SHA:** `58f4a0f` (adding Worker v11 status beacon)  
+**Active `feature/studio-openai-tunnel-assisted` base SHA:** `bf73346` (adding status beacon hooks)
 
 ## Completion Checklist (Mapped to Final Acceptance Criteria)
 
@@ -13,7 +13,7 @@
 | 3 | Cloudflare Access DCR whitelist for Antigravity | **DONE** | Added both official Antigravity callbacks (`https://antigravity.google/oauth-callback` & `https://antigravity.google.com/oauth/callback`) additively to `Roblox MCP private OAuth`. |
 | 4 | Antigravity global & workspace MCP config + handoff docs | **DONE** | Registered `roblox-studio-relay` in global `~/.gemini/config/mcp_config.json` (refreshed via `RefreshMcpServers`), preserved workspace plugin `.agents/plugins/roblox-studio-mcp/*`, updated `AGENTS.md`, `GEMINI.md`, `docs/*`, and feature `.github/AI_HANDOFF_ROBLOX_MCP.md`. |
 | 5 | Antigravity OAuth sign-in & auth-path verification (`roblox-studio-relay`) | **DONE** | User completed OAuth; 3 tools cached (`verify_ci_studio`, `list_studio_tools`, `call_studio_tool`); live Worker round-trips verified offline (`verify_ci_studio` → unavailable, `list_studio_tools` → `{"tools":[]}`) with zero 403/redirect errors. |
-| 6 | Studio `version-f5b76192db064e09` auth hardening (focus guard, opaque Start Page EditFile proof, 12-class challenge classifier, Device Approval wait/resume, cross-workflow overlap & cooldown guard) | **DONE (Code + Tests)** | `feature`: `ad1c3c9` (Edge focus), `9b98df6` (opaque Start Page EditFile proof), `auth_challenge.py` + `login-ui.py` + `session.ps1` (12-class classifier, exit codes `31–37`, `DEVICE_APPROVAL_REQUIRED` 180s auto-resume, 183/183 tests). `main`: `auth_guard.py` + `roblox-workers-relay-dev.yml` concurrency fix (`rs-dev-initial-0`), cross-workflow overlap lock (`exit 41`), 60m cooldown guard (`exit 42`), `resume_from_run_id` (45/45 Python + 19/19 Node tests). |
+| 6 | Studio `version-f5b76192db064e09` auth hardening + real-time MCP status beacon (`get_ci_status`) | **DONE (Code + Local Tests; Deploying Worker v11)** | `feature`: `ad1c3c9` (Edge focus), `9b98df6` (opaque Start Page EditFile proof), `bf73346` (12-class classifier, exit codes `31–37`, `DEVICE_APPROVAL_REQUIRED` 180s auto-resume, 5/5 CI `#51932529053`), plus status beacon hooks in `login-ui.py` & `session.ps1`. `main`: `58f4a0f` (`auth_guard.py`, `rs-dev-initial-0`, CI `#51932533120`), plus `/development/status` + `get_ci_status` MCP tool (`48/48` Python + `21/21` Node). |
 | 7 | Live Run A (Levels 3–8: local `ci_only_baseplate_test`, max single-runner duration `dev_hours=0`, Antigravity live read-only MCP call) | **PAUSED (Awaiting Cooldown — No Repeated Login)** | Run `#51930024681` (`Document:2, Button:cancel, edits=0, texts=3, captcha_hint=False`) was **not confirmed CAPTCHA** (legacy classifier ignored `Text` controls and nested `Document:2`). Retries intentionally paused until cooldown window clears; next single run will emit exact `AUTH_CHALLENGE_CLASSIFIED` and support Second-Device Approval auto-resume if prompted. |
 | 8 | Live Run A (Level 9: ChatGPT `rstest` live call during same session) | **PENDING** | Historical pass in Run `#46124366775`; re-verify during next active runner session. |
 | 9 | Live Run B / Approved Place read-only open (Level 10: Universe `10754452512` / Place `111509469183927`) | **PENDING (Owner Approved)** | Owner explicitly approved read-only open of Universe `10754452512` / Place `111509469183927` without modifying original Place; execute via live `open_studio_place` once runner registers. |

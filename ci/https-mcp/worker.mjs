@@ -10,6 +10,7 @@ const PROBE = REPO + "/.github/workflows/roblox-workers-relay-test.yml@refs/head
 const LIVE = REPO + "/.github/workflows/roblox-workers-relay-live.yml@refs/heads/main";
 const DEV = REPO + "/.github/workflows/roblox-workers-relay-dev.yml@refs/heads/main";
 const TOOL = {name:"verify_ci_studio",description:"Read-only live proof of the official Studio MCP on the GitHub-hosted Windows runner; does not edit or publish.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
+const STATUS_TOOL = {name:"get_ci_status",description:"Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
 const keys = new Map();
 const decoder = new TextDecoder("utf-8",{fatal:true});
 function json(data,status=200) {
@@ -138,8 +139,17 @@ async function rpc(req,env) {
   }catch{}
   const listTool={name:"list_studio_tools",description:"List the tools of the active verified Studio development session, including owner-selected place tools when available.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true}};
   const callTool={name:"call_studio_tool",description:"Invoke a tool in the active verified catalog. Cloud places are read-only; local edits require explicit session opt-in. Requires the current Studio ID where applicable.",inputSchema:{type:"object",properties:{name:{type:"string"},arguments:{type:"object"}},required:["name","arguments"],additionalProperties:false}};
-  if(m.method==="tools/list")return ok({tools:[TOOL,listTool,callTool,...catalog]});
+  if(m.method==="tools/list")return ok({tools:[TOOL,listTool,callTool,STATUS_TOOL,...catalog]});
   if(m.method!=="tools/call")return err(-32601,"Method not found");
+  if(p.name==="get_ci_status"){
+    if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
+    try{
+      const s=await dev.fetch("https://relay.internal/development/status_get",{method:"POST"});
+      if(!s.ok)return ok({content:[{type:"text",text:JSON.stringify({runner_active:false,status:null})}],isError:true});
+      const v=await s.json();
+      return ok({content:[{type:"text",text:JSON.stringify(v)}],isError:false});
+    }catch{return ok({content:[{type:"text",text:"CI status unavailable."}],isError:true});}
+  }
   if(p.name==="list_studio_tools"){
     if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
     return ok({content:[{type:"text",text:JSON.stringify({tools:catalog})}],isError:!catalog.length});
@@ -184,7 +194,7 @@ export default {
       if(req.method!=="POST")return json({error:"Method not allowed"},405);
       return rpc(req,env);
     }
-    const development=["/development/preflight","/development/register","/development/poll","/development/result"].includes(u.pathname);
+    const development=["/development/preflight","/development/status","/development/register","/development/poll","/development/result"].includes(u.pathname);
     if((!development&&!["/runner/probe","/runner/preflight","/runner/poll","/runner/result"].includes(u.pathname))||req.method!=="POST")return json({error:"Not found"},404);
     let id;
     try{id=await runnerAuth(req,u.pathname==="/runner/probe",development);}catch(e){const reason=["auth required","jwt invalid","alg invalid","key service unavailable","key fetch failed","key redirect denied","key decode failed","token decode failed","key import failed","signature verification failed","key set invalid","key not found","signature invalid","claims invalid","workflow denied","run identity invalid"].includes(e?.message)?e.message:"verification error";return json({error:"Unauthorized",...(u.pathname==="/runner/probe"?{reason}: {})},401);}
@@ -205,7 +215,7 @@ export class Relay {
       if(!this.development)return json({error:"Development storage unavailable"},503);
       const id=req.headers.get("X-Verified-Runner");
       let body={};
-      if(path!=="/development/catalog"){
+      if(path!=="/development/catalog"&&path!=="/development/status_get"){
         try{body=await req.json();}catch{return json({error:"Invalid body"},400);}
       }
       const v=await this.development.call(path,id,body);

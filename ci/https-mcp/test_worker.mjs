@@ -263,3 +263,38 @@ test("fresh selected Place proof is returned directly, without a redundant broke
   const dev={fetch:async()=>{throw Error("unexpected second request");}};
   assert.deepEqual(await attachPlaceStatus(result,[{name:"get_open_place_status"}],dev),result);
 });
+
+test("development status beacon enforces strict allowlist, persists across eviction, and never leaks arbitrary fields",async()=>{
+  const storage=new MemoryStorage(), r=new Relay({storage});
+  // Unauthenticated runner status write is denied.
+  assert.equal((await call(r,"/development/status",null,{stage:"installing_studio"})).status,401);
+  // Arbitrary text / unknown fields / PII-shaped signals fail closed with 400.
+  for(const bad of [
+    {stage:"unknown_stage"},
+    {stage:"blocked",classification:"freeform text"},
+    {stage:"blocked",signals:["secret@example.com"]},
+    {stage:"blocked",extra_field:"leaked"},
+    {stage:"awaiting_device_approval",wait_seconds:9999},
+  ]){
+    assert.equal((await call(r,"/development/status","51930024681:1",bad)).status,400);
+  }
+  // Valid sanitized status succeeds and survives Durable Object eviction.
+  const valid={stage:"awaiting_device_approval",classification:"DEVICE_APPROVAL_REQUIRED",user_action:"approve_on_trusted_roblox_app",exit_code:0,wait_seconds:180,signals:["uia_device_approval","cancel_button"]};
+  assert.deepEqual(await (await call(r,"/development/status","51930024681:1",valid)).json(),{recorded:true});
+  const fresh=new Relay({storage});
+  const got=await (await call(fresh,"/development/status_get")).json();
+  assert.equal(got.runner_active,false);
+  assert.equal(got.status.run_id,"51930024681");
+  assert.equal(got.status.stage,"awaiting_device_approval");
+  assert.equal(got.status.classification,"DEVICE_APPROVAL_REQUIRED");
+  assert.equal(got.status.user_action,"approve_on_trusted_roblox_app");
+  assert.deepEqual(got.status.signals,["uia_device_approval","cancel_button"]);
+});
+
+test("legacy v1 durable snapshot without status field restores cleanly",async()=>{
+  const legacy={version:1,session:null,active:null,standby:null,generation:2,used:[],blocked:false,interrupted:null};
+  const r=new Relay({storage:new MemoryStorage(legacy)});
+  const got=await (await call(r,"/development/status_get")).json();
+  assert.equal(got.runner_active,false);
+  assert.equal(got.status,null);
+});

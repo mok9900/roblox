@@ -23,8 +23,8 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
   - Note: GitHub-hosted runners have finite lifetimes; continuous unbounded execution is not guaranteed and service limits must never be circumvented.
 
 ## 2. Monitoring & Clean Shutdown
-- While a job is running, GitHub Actions job logs return HTTP 404 until completion; monitor job **step status** via the Actions Jobs API.
-- When `Serve verified development session and hand off before deadline` enters `in_progress` (~12–15 min after start), the runner has completed login, 2FA, Baseplate verification, official `mcp.bat` priming, and Tunnel Doctor.
+- While a job is running, GitHub Actions job logs return HTTP 404 until completion; monitor **real-time sanitized runner progress** via the read-only MCP tool `get_ci_status` (`preflight` → `installing_studio` → `submitting_login` → `awaiting_email_2fa` / `awaiting_device_approval` → `verifying_baseplate` → `priming_official_mcp` → `verifying_studio_mcp` → `opening_place` → `registered`, or `blocked` with exact classification & `user_action`), alongside GitHub Actions Jobs API step states.
+- When `get_ci_status` reports `stage="registered"` (`runner_active=true`) and `Serve verified development session and hand off before deadline` is `in_progress` (~12–15 min after start), the runner has completed login, 2FA, Baseplate verification, official `mcp.bat` priming, and Tunnel Doctor.
 - Verify live connectivity via `verify_ci_studio` (requires `verified=true`, `source="official_studio_mcp"`).
 - **Normal exit:** Runner cleanly exits with `RS_DEVELOPMENT_DEADLINE_REACHED` at its bounded deadline; afterwards `verify_ci_studio` returns `"Live CI Studio verification unavailable; no connection claimed."` confirming stale sessions are fenced/removed.
 - **Explicit stop:** Cancel the specific workflow run via GitHub Actions UI/API (or use the diagnostic stop workflow only for the legacy `roblox-studio-hosted-mcp.yml` concurrency group).
@@ -42,9 +42,10 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 ## 4. Infrastructure Rollback Procedures
 
 ### Cloudflare Worker (`roblox-mcp`)
-- Current deployed version (v10, 2026-12-06): `d1f4700f-ba4b-4392-8a2e-df3103404577`
-- Verified rollback version (v9): `462074ad-1e5c-415b-a251-b1bc025aab8b`
-- Roll back via Cloudflare Workers Versions / Deployments API targeting `462074ad-1e5c-415b-a251-b1bc025aab8b` at 100%, preserving all four bindings.
+- Planned deployment (v11, 2026-12-26): adds OIDC-authenticated `POST /development/status` + static read-only `get_ci_status` MCP tool with strict enum allowlist and backward-compatible Durable Object snapshot persistence (update exact Version ID after deployment).
+- Verified rollback version (v10, 2026-12-06): `d1f4700f-ba4b-4392-8a2e-df3103404577`
+- Previous verified version (v9): `462074ad-1e5c-415b-a251-b1bc025aab8b`
+- Roll back via Cloudflare Workers Versions / Deployments API targeting `d1f4700f-ba4b-4392-8a2e-df3103404577` at 100%, preserving all four bindings.
 
 ### Cloudflare Access (`Roblox MCP private OAuth`)
 - A full pre-change JSON backup (`access_app_before.json`) was captured outside the repository in local Antigravity scratch storage before adding `https://antigravity.google/oauth-callback`.

@@ -12,6 +12,7 @@ import uuid
 from runner import Runner, OPENER, hosted_only
 from studio_session import StudioSession
 from place_open import exact_id
+from status_reporter import report_status
 
 WORKFLOW="https://api.github.com/repos/mok9900/roblox/actions/workflows/roblox-workers-relay-dev.yml/dispatches"
 OVERLAP_MS=1800000
@@ -144,11 +145,13 @@ def main():
     target=smoke_target(os.environ.get("RS_DEV_SMOKE_UNIVERSE",""),os.environ.get("RS_DEV_SMOKE_PLACE",""),hop,edits,hours)
     if args.validate_only:return
     client=Runner()
+    report_status("verifying_studio_mcp",client=client)
     with StudioSession(allow_local_edits=edits,allow_place_open=not edits) as session:
         proof=session.verify(startup_wait=60)
         if not proof["verified"]:raise RuntimeError("official fixture unavailable")
         session.invoke("list_roblox_studios",{})
         if target:
+            report_status("opening_place",client=client)
             outcome=smoke_place(session,target)
             print(outcome,flush=True)
             proof=session.verify_development(startup_wait=30)
@@ -168,6 +171,7 @@ def main():
         if client.post("/development/register",registration).get("registered") is not True:
             raise RuntimeError("development registration failed")
         print("RS_DEVELOPMENT_REGISTERED",flush=True)
+        report_status("registered",client=client)
         dispatched=False
         errors=0
         while now_ms()<plan["deadline"]:
@@ -198,6 +202,7 @@ def main():
                 if errors>=5:raise RuntimeError("development relay unavailable") from None
             time.sleep(5)
         print("RS_DEVELOPMENT_DEADLINE_REACHED",flush=True)
+        report_status("deadline_reached",client=client)
 
 if __name__=="__main__":
     try: main()
