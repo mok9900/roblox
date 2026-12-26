@@ -61,9 +61,28 @@ Write-Host 'Continuing official Roblox app approval or encrypted Gmail 2FA.'
 python .\ci\assisted\login-ui.py
 $loginExit = $LASTEXITCODE
 if ($loginExit -eq 12) {
-    Write-Host 'STUDIO_LOGIN_OPAQUE_UI_VERIFYING_VIA_EDITFILE: 2FA submitted and no challenge remains; verifying signed-in state via isolated local Baseplate EditFile.'
+    Write-Host 'STUDIO_LOGIN_OPAQUE_UI_VERIFYING_VIA_EDITFILE: 2FA or official approval completed with no remaining challenge; verifying signed-in state via isolated local Baseplate EditFile.'
 } elseif ($loginExit -ne 0) {
-    throw 'Roblox 2FA or Studio login verification not completed.'
+    $failureClass = switch ($loginExit) {
+        31 { 'CAPTCHA_CHALLENGE_CONFIRMED' }
+        32 { 'RATE_LIMIT_OR_LOCKOUT' }
+        33 { 'DEVICE_APPROVAL_TIMEOUT' }
+        34 { 'UNSUPPORTED_AUTH_METHOD' }
+        35 { 'EMBEDDED_CHALLENGE_IFRAME_UNCLASSIFIED' }
+        36 { 'CREDENTIAL_OR_LOGIN_ERROR' }
+        37 { 'UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP' }
+        default { "AUTH_LOGIN_EXIT_$loginExit" }
+    }
+    Write-Host "AUTH_FAILURE_CLASS=$failureClass"
+    if ($env:GITHUB_STEP_SUMMARY) {
+        @(
+            "### Roblox Authentication Stopped (Fail-Closed)"
+            "- **Classification:** ``$failureClass`` (exit code ``$loginExit``)"
+            "- **Policy:** No CAPTCHA bypass, no blind retry, no credential/cookie copying."
+            "- **Resume:** Wait for any cooldown/challenge to clear, then re-dispatch ``roblox-workers-relay-dev.yml`` with ``resume_from_run_id=$env:GITHUB_RUN_ID``."
+        ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+    }
+    throw "Roblox 2FA or Studio login verification stopped ($failureClass)."
 }
 Write-Host 'Opening an isolated local Roblox-owned Baseplate fixture with official Studio EditFile CLI.'
 ./ci/assisted/open-test-place-cli.ps1

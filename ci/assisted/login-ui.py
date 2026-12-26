@@ -15,6 +15,20 @@ import psutil
 from pywinauto import Desktop
 
 from otp_relay import wait_for_code
+from auth_challenge import (
+    EXIT_CAPTCHA_CONFIRMED,
+    EXIT_DEVICE_APPROVAL_TIMEOUT,
+    EXIT_EMBEDDED_IFRAME_UNCLASSIFIED,
+    EXIT_LOGIN_ERROR,
+    EXIT_RATE_LIMIT,
+    EXIT_UI_UNRECOGNIZED,
+    EXIT_UNSUPPORTED_METHOD,
+    classify_challenge,
+    device_approval_wait_seconds,
+    format_classification_log,
+    has_external_webauthn_dialog,
+    inspect_challenge_ocr_in_memory,
+)
 
 USER = os.environ.get("ROBLOX_USERNAME", "")
 PASSWORD = os.environ.get("ROBLOX_PASSWORD", "")
@@ -210,15 +224,8 @@ def distinct_visible_edits(cs):
     return list(by_rect.values())
 
 
-def challenge_controls():
-    """Inspect only the official UI that initiated this login session.
-
-    The previous implementation prioritized ANY Roblox-titled Edge window,
-    even after an official native Studio form had submitted the credentials.
-    That stale browser page could hide the real email verification controls.
-    The shell now tells us which *verified* primary login was submitted, so
-    we prefer its corresponding challenge host rather than an unrelated page.
-    """
+def challenge_host_window():
+    """Return the matched official challenge window (msedge or Studio) or None."""
     pmap = {p.info["pid"]: (p.info.get("name") or "").lower()
             for p in psutil.process_iter(attrs=("pid", "name"))}
     edge = []
@@ -234,9 +241,20 @@ def challenge_controls():
                 studio.append(window)
         except Exception:
             pass
-
     mode = os.environ.get("ROBLOX_LOGIN_MODE", "native")
-    source, window = select_challenge_host(edge, studio, mode)
+    return select_challenge_host(edge, studio, mode)
+
+
+def challenge_controls():
+    """Inspect only the official UI that initiated this login session.
+
+    The previous implementation prioritized ANY Roblox-titled Edge window,
+    even after an official native Studio form had submitted the credentials.
+    That stale browser page could hide the real email verification controls.
+    The shell now tells us which *verified* primary login was submitted, so
+    we prefer its corresponding challenge host rather than an unrelated page.
+    """
+    source, window = challenge_host_window()
     if window is None:
         return []
     try:
@@ -965,24 +983,73 @@ if success(studio_only_controls()):
     print("STUDIO_LOGIN_UI_VERIFIED_AFTER_EMAIL_DISCOVERY", flush=True)
     sys.exit(0)
 
-# Roblox can show a second-device approval screen without an Email option
-# on certain new-device challenges. Wait for a user-approved official login
-# without repeatedly submitting the password or clicking unknown controls.
+# Classify the active Roblox security screen precisely before deciding
+# whether to fail closed immediately (CAPTCHA, rate limit, unsupported method,
+# login error) or wait for genuine user Second-Device Approval + auto-resume.
 if not email_selected:
-    print("EMAIL_2FA_NOT_OFFERED_BY_CURRENT_CHALLENGE: checking independent device approval.", flush=True)
-    deadline = time.monotonic() + 55
+    page = challenge_controls()
+    info = classify_challenge(
+        page,
+        external_webauthn=has_external_webauthn_dialog(),
+        has_code_edit=bool(find_code_edit(page)),
+        has_email_method=find_email_method(page) is not None,
+        has_more_options=find_auth_alternatives(page) is not None,
+    )
+    if info["kind"] in ("EMBEDDED_CHALLENGE_IFRAME_UNCLASSIFIED", "UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP"):
+        _, host_win = challenge_host_window()
+        ocr_lines = inspect_challenge_ocr_in_memory(host_win)
+        if ocr_lines:
+            info = classify_challenge(
+                page,
+                ocr_lines=ocr_lines,
+                external_webauthn=has_external_webauthn_dialog(),
+                has_code_edit=bool(find_code_edit(page)),
+                has_email_method=find_email_method(page) is not None,
+                has_more_options=find_auth_alternatives(page) is not None,
+            )
+    print(format_classification_log(info), flush=True)
+
+    # Hard fail-closed on confirmed CAPTCHA, rate limit, login error, or
+    # unsupported methods (never bypass, never retry blindly).
+    if info["kind"] == "CAPTCHA_CHALLENGE_CONFIRMED":
+        print("AUTH_BLOCKED_CAPTCHA_CONFIRMED: official anti-bot challenge detected; stopping without bypass.", flush=True)
+        sys.exit(EXIT_CAPTCHA_CONFIRMED)
+    if info["kind"] == "RATE_LIMIT_OR_LOCKOUT":
+        print("AUTH_BLOCKED_RATE_LIMIT_OR_LOCKOUT: Roblox rate limit or lockout active; cooldown required.", flush=True)
+        sys.exit(EXIT_RATE_LIMIT)
+    if info["kind"] == "CREDENTIAL_OR_LOGIN_ERROR":
+        print("AUTH_BLOCKED_LOGIN_ERROR: Roblox rejected login or reported an error.", flush=True)
+        sys.exit(EXIT_LOGIN_ERROR)
+    if info["kind"] in (
+        "PASSKEY_OR_SECURITY_KEY_REQUIRED",
+        "AUTHENTICATOR_APP_REQUIRED",
+        "BACKUP_CODE_OR_SMS_REQUIRED",
+        "QUICK_LOGIN_AVAILABLE",
+    ):
+        print("AUTH_BLOCKED_UNSUPPORTED_METHOD: kind=%s requires owner configuration or alternate official flow." % info["kind"], flush=True)
+        sys.exit(EXIT_UNSUPPORTED_METHOD)
+
+    wait_sec = device_approval_wait_seconds() if info["kind"] == "DEVICE_APPROVAL_REQUIRED" else 35
+    if info["kind"] == "DEVICE_APPROVAL_REQUIRED":
+        print("AUTH_USER_ACTION_REQUIRED: kind=DEVICE_APPROVAL_REQUIRED wait_seconds=%d" % wait_sec, flush=True)
+    else:
+        print("EMAIL_2FA_NOT_OFFERED_BY_CURRENT_CHALLENGE: bounded observation for delayed email method or approval (%ds)." % wait_sec, flush=True)
+
+    initial_studio_count = len(studio_only_controls())
+    deadline = time.monotonic() + wait_sec
     last_notice = 0
+    opaque_streak = 0
+    handoff_clicked = False
     while time.monotonic() < deadline:
-        if success(studio_only_controls()):
-            print("APP_APPROVAL_SUCCEEDED.", flush=True)
+        studio_cs = studio_only_controls()
+        if success(studio_cs):
+            print("APP_APPROVAL_SUCCEEDED_RESUMING_SESSION.", flush=True)
             sys.exit(0)
         page = challenge_controls()
         if find_code_edit(page):
             print("EMAIL_CODE_FORM_READY_AFTER_DEVICE_CHALLENGE", flush=True)
             email_selected = True
             break
-        # A delayed official email option can appear after an initial
-        # security challenge. Click only if uniquely and explicitly labeled.
         method = find_email_method(page)
         if method is not None:
             try:
@@ -992,14 +1059,29 @@ if not email_selected:
                 break
             except Exception:
                 pass
-        if time.monotonic()-last_notice >= 14:
-            print("DEVICE_APPROVAL_PENDING: email option not exposed; official user approval may be required.", flush=True)
+        if not handoff_clicked:
+            handoff_clicked = try_browser_studio_handoff()
+        # If user approved on another device and Studio transitioned from the
+        # pre-login opaque screen to a settled post-login opaque Start Page
+        # while the Edge challenge cleared, defer final proof to EditFile.
+        if info["kind"] == "DEVICE_APPROVAL_REQUIRED" and len(studio_cs) > initial_studio_count and opaque_studio_ready(studio_cs, page):
+            opaque_streak += 1
+            if opaque_streak >= 2:
+                print("APP_APPROVAL_OPAQUE_STUDIO_UI_RESUMING_VIA_EDITFILE.", flush=True)
+                sys.exit(12)
+        else:
+            opaque_streak = 0
+        if time.monotonic() - last_notice >= 20:
+            print("AUTH_WAIT_PENDING: kind=%s remaining_seconds=%d" % (info["kind"], max(0, int(deadline - time.monotonic()))), flush=True)
             last_notice = time.monotonic()
-        time.sleep(2)
+        time.sleep(3)
+
 if not email_selected:
     if await_studio(time.monotonic() + 8) == "verified":
         sys.exit(0)
-    raise SystemExit("OFFICIAL_EMAIL_CHALLENGE_NOT_OFFERED: no email code field or unique email method; device approval not confirmed")
+    exit_code = info["exit_code"] if info["exit_code"] else EXIT_UI_UNRECOGNIZED
+    print("AUTH_BLOCKED_FINAL: kind=%s exit_code=%d" % (info["kind"], exit_code), flush=True)
+    sys.exit(exit_code)
 
 # Email method selected or code form already present. Never assume a click
 # succeeded in delivering mail; the official code input must actually exist.
