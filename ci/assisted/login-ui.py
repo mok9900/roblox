@@ -30,6 +30,25 @@ from auth_challenge import (
     inspect_challenge_ocr_in_memory,
 )
 
+
+def _beacon(stage, *, classification="", user_action="", exit_code=0, wait_seconds=0, signals=None):
+    """Best-effort enum-only status push when running under HTTPS relay workflow."""
+    try:
+        relay_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "https-mcp")
+        if os.path.isdir(relay_dir) and relay_dir not in sys.path:
+            sys.path.insert(0, relay_dir)
+        from status_reporter import report_status
+        report_status(
+            stage,
+            classification=classification,
+            user_action=user_action,
+            exit_code=exit_code,
+            wait_seconds=wait_seconds,
+            signals=signals,
+        )
+    except Exception:
+        pass
+
 USER = os.environ.get("ROBLOX_USERNAME", "")
 PASSWORD = os.environ.get("ROBLOX_PASSWORD", "")
 if not USER or not PASSWORD:
@@ -1012,12 +1031,15 @@ if not email_selected:
     # Hard fail-closed on confirmed CAPTCHA, rate limit, login error, or
     # unsupported methods (never bypass, never retry blindly).
     if info["kind"] == "CAPTCHA_CHALLENGE_CONFIRMED":
+        _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_CAPTCHA_CONFIRMED, signals=info["signals"])
         print("AUTH_BLOCKED_CAPTCHA_CONFIRMED: official anti-bot challenge detected; stopping without bypass.", flush=True)
         sys.exit(EXIT_CAPTCHA_CONFIRMED)
     if info["kind"] == "RATE_LIMIT_OR_LOCKOUT":
+        _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_RATE_LIMIT, signals=info["signals"])
         print("AUTH_BLOCKED_RATE_LIMIT_OR_LOCKOUT: Roblox rate limit or lockout active; cooldown required.", flush=True)
         sys.exit(EXIT_RATE_LIMIT)
     if info["kind"] == "CREDENTIAL_OR_LOGIN_ERROR":
+        _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_LOGIN_ERROR, signals=info["signals"])
         print("AUTH_BLOCKED_LOGIN_ERROR: Roblox rejected login or reported an error.", flush=True)
         sys.exit(EXIT_LOGIN_ERROR)
     if info["kind"] in (
@@ -1026,11 +1048,13 @@ if not email_selected:
         "BACKUP_CODE_OR_SMS_REQUIRED",
         "QUICK_LOGIN_AVAILABLE",
     ):
+        _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_UNSUPPORTED_METHOD, signals=info["signals"])
         print("AUTH_BLOCKED_UNSUPPORTED_METHOD: kind=%s requires owner configuration or alternate official flow." % info["kind"], flush=True)
         sys.exit(EXIT_UNSUPPORTED_METHOD)
 
     wait_sec = device_approval_wait_seconds() if info["kind"] == "DEVICE_APPROVAL_REQUIRED" else 35
     if info["kind"] == "DEVICE_APPROVAL_REQUIRED":
+        _beacon("awaiting_device_approval", classification=info["kind"], user_action=info["user_action"], wait_seconds=wait_sec, signals=info["signals"])
         print("AUTH_USER_ACTION_REQUIRED: kind=DEVICE_APPROVAL_REQUIRED wait_seconds=%d" % wait_sec, flush=True)
     else:
         print("EMAIL_2FA_NOT_OFFERED_BY_CURRENT_CHALLENGE: bounded observation for delayed email method or approval (%ds)." % wait_sec, flush=True)
@@ -1080,6 +1104,7 @@ if not email_selected:
     if await_studio(time.monotonic() + 8) == "verified":
         sys.exit(0)
     exit_code = info["exit_code"] if info["exit_code"] else EXIT_UI_UNRECOGNIZED
+    _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=exit_code, signals=info["signals"])
     print("AUTH_BLOCKED_FINAL: kind=%s exit_code=%d" % (info["kind"], exit_code), flush=True)
     sys.exit(exit_code)
 
@@ -1122,6 +1147,7 @@ else:
     raise SystemExit("EMAIL_CODE_FORM_NOT_PRESENT_AFTER_OFFICIAL_CHALLENGE")
 
 print("EMAIL_CODE_FORM_READY: uniquely accessible official Roblox verification input.", flush=True)
+_beacon("awaiting_email_2fa", classification="EMAIL_OTP_FORM")
 print("OTP_RELAY_READY: awaiting per-run RSA-encrypted Gmail verification code.", flush=True)
 code = wait_for_code(timeout=540)
 enter_code(code)

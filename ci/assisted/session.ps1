@@ -48,10 +48,13 @@ if ($nativeResult -eq 10) {
     ./ci/assisted/check-studio-auth-protocol.ps1 -RequireRegistered
     Write-Host 'STUDIO_BROWSER_OAUTH_SAFE_TO_START: Windows protocol handler and Edge allowlist configured.'
     python .\ci\assisted\visual-browser-login.py
-    if ($LASTEXITCODE -ne 0) {
+    $browserExit = $LASTEXITCODE
+    if ($browserExit -ne 0) {
+        if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($browserExit, 1), 255)) }
         throw 'Visual Roblox browser sign-in failed closed; no blind credentials retry.'
     }
 } elseif ($nativeResult -ne 0) {
+    if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($nativeResult, 1), 255)) }
     throw 'Native Studio login form failed safe validation; aborting without blind input.'
 } else {
     $env:ROBLOX_LOGIN_MODE = 'native'
@@ -74,6 +77,9 @@ if ($loginExit -eq 12) {
         default { "AUTH_LOGIN_EXIT_$loginExit" }
     }
     Write-Host "AUTH_FAILURE_CLASS=$failureClass"
+    if ($loginExit -notin @(31, 32, 33, 34, 35, 36, 37) -and (Test-Path 'ci/https-mcp/status_reporter.py')) {
+        python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($loginExit, 1), 255))
+    }
     if ($env:GITHUB_STEP_SUMMARY) {
         @(
             "### Roblox Authentication Stopped (Fail-Closed)"
@@ -85,6 +91,13 @@ if ($loginExit -eq 12) {
     throw "Roblox 2FA or Studio login verification stopped ($failureClass)."
 }
 Write-Host 'Opening an isolated local Roblox-owned Baseplate fixture with official Studio EditFile CLI.'
+if (Test-Path 'ci/https-mcp/status_reporter.py') {
+    if ($loginExit -eq 12) {
+        python ci/https-mcp/status_reporter.py --stage verifying_baseplate --classification OPAQUE_STUDIO_UI_EDITFILE_VERIFYING
+    } else {
+        python ci/https-mcp/status_reporter.py --stage verifying_baseplate
+    }
+}
 ./ci/assisted/open-test-place-cli.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Could not open local Baseplate test file after Roblox authentication.' }
 if ($loginExit -eq 12) {
@@ -172,6 +185,7 @@ if (-not (Test-Path -LiteralPath $mcpBatch)) { throw 'Studio MCP official launch
 # Prime the token using ONLY the Roblox-generated launcher, without reading
 # or changing its contents, keeping enforcement fully enabled.
 Write-Host 'MCP_AUTH_BOOTSTRAP: priming official StudioMCP token before final Studio restart.'
+if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage priming_official_mcp }
 ./ci/assisted/bootstrap-studio-mcp-auth.ps1
 Write-Host 'MCP_AUTH_TOKEN_STUDIO_RESTART: restarting signed Studio so it can read its existing token.'
 Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue |
