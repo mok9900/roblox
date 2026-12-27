@@ -27,12 +27,19 @@ Start-Sleep -Seconds 3
 # A positive UI observation only skips input. EditFile and MCP must still verify.
 $health = (& python .\ci\assisted\session_health.py | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $health -notin @('signed','login','unknown','challenge')) { throw 'SESSION_PROBE_FAILED' }
-if ($health -eq 'challenge') { throw 'SESSION_PROTECTED_PROMPT' }
-if ($env:RS_RECHECK -eq '1' -and $health -eq 'unknown') { throw 'SESSION_RECHECK_INCONCLUSIVE' }
+if ($health -eq 'challenge') {
+    if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --signals protected_prompt }
+    throw 'SESSION_PROTECTED_PROMPT'
+}
+if ($env:RS_RECHECK -eq '1' -and $health -eq 'unknown') {
+    # An opaque home page permits only an isolated local editor check.
+    # No credential entry based on unknown, missing UI or network failure.
+    Write-Host 'SESSION_RECHECK_INCONCLUSIVE: isolated editor verification only.'
+}
 $loginExit = 0
-$reused = $health -eq 'signed'
+$reused = $health -eq 'signed' -or ($env:RS_RECHECK -eq '1' -and $health -eq 'unknown')
 if ($reused) {
-    Write-Host 'STUDIO_SESSION_PRESENT: checking isolated editor without submitting credentials.'
+    Write-Host 'STUDIO_SESSION_PROBE: checking isolated editor without submitting credentials.'
 } else {
     # On an initial empty VM, the existing guarded selectors must still
     # confirm the actual form before any credential input.
@@ -240,6 +247,7 @@ Set-Location -LiteralPath $env:GITHUB_WORKSPACE
 $mcpCommand = 'cmd.exe /d /c roblox-mcp-stdio.cmd'
 Write-Host 'MCP_STDIO_BRIDGE_PROFILE_VERIFIED: quote_free_command=true official_launcher_required=true'
 $profileName = 'roblox-studio-ci'
+if ($env:RS_RECHECK -eq '1') { $profileName = 'roblox-studio-ci-recheck' }
 & $env:TUNNEL_EXE init --sample sample_mcp_stdio_local --profile $profileName --tunnel-id $env:CONTROL_PLANE_TUNNEL_ID --mcp-command $mcpCommand
 if ($LASTEXITCODE -ne 0) { throw 'OpenAI tunnel profile initialization failed.' }
 Write-Host 'Tunnel profile initialized. Running official doctor checks.'

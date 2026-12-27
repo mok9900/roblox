@@ -19,7 +19,7 @@ if (-not $edge) { throw 'EDGE_EXE_NOT_FOUND' }
 # Pin both explicitly launched Edge and Windows URL activations to this job.
 # Never open, read, export or back up profile contents.
 $key = 'HKCU:\SOFTWARE\Policies\Microsoft\Edge'
-New-Item -Path $key -Force | Out-Null
+if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
 foreach ($location in @('HKLM:\SOFTWARE\Policies\Microsoft\Edge',$key)) {
     $old = (Get-ItemProperty -LiteralPath $location -ErrorAction SilentlyContinue).UserDataDir
     if ($old -and $old -ne $profile) { throw 'EDGE_PROFILE_POLICY_CONFLICT' }
