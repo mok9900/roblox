@@ -1,5 +1,7 @@
 # Operations, Session Lifecycle & Recovery Runbook
 
+> [현재 진행 상황](TASK_STATE.md)과 [브랜치 기록](WORK_LOG.md)을 먼저 확인한다. 인증 중단 후 자동 재시도를 하지 않는다. `resume_from_run_id`는 이전 실행을 가리키는 값이다. 새 머신에서 이전 로그인 상태나 브라우저를 되살리지 않는다.
+
 ## 1. Starting a Live Session (GitHub-Hosted Windows Only)
 
 Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - bounded rolling handoff`) via `workflow_dispatch` on `main`.
@@ -7,13 +9,13 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 ### Pre-Dispatch Safety Checklist (Enforced Automatically by `auth_guard.py`)
 1. `roblox-workers-relay-dev.yml` now pins fresh dispatches to concurrency group `rs-dev-initial-0` (fixing the prior `github.run_id` bypass) and runs `python ci/https-mcp/auth_guard.py --check` BEFORE Gmail preflight or Roblox login.
 2. `auth_guard.py` fails closed with exit `41` (`AUTH_GUARD_OVERLAPPING_RUN_DETECTED`) if ANY run across `roblox-workers-relay-dev.yml`, `roblox-workers-relay-live.yml`, or `roblox-studio-hosted-mcp.yml` is active/queued, and fails closed with exit `42` (`AUTH_GUARD_COOLDOWN_ACTIVE`) if `>= 2` consecutive authenticated runs failed within 60 minutes (override only via explicit `override_auth_cooldown=true` after owner review; overlap lock can never be overridden).
-3. To resume a previously blocked session after cooldown clears, pass `resume_from_run_id=<prior_run_id>` alongside the intended read-only inputs (`dev_hours`, `dev_smoke_universe`, `dev_smoke_place`).
+3. An expired delay alone does not clear an account challenge. Only use `resume_from_run_id` for correlation in an independently authorized new run.
 4. For `DEVICE_APPROVAL_REQUIRED`, the runner waits up to `device_approval_wait_seconds` (default 180s, max 300s) for the owner to approve on their trusted Roblox mobile app and resumes the same job automatically. See [`docs/AUTH_ARCHITECTURE.md`](AUTH_ARCHITECTURE.md).
 
 ### Dispatch Modes
 - **Local Baseplate Verification (default safe test):**
   - `windows_runner`: `windows-2022` (or `windows-2025`)
-  - `dev_hours`: `1` (or `0` for single-machine maximum ≈ 358 min)
+  - `dev_hours` is `0` for the single-machine budget of approximately 358 minutes
   - `dev_allow_local_edits`: `false`
   - `dev_session_id`: `""`, `dev_session_end`: `""`, `dev_hop`: `"0"`
   - `dev_smoke_universe`: `""`, `dev_smoke_place`: `""`
@@ -33,7 +35,9 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 | Failure Stage | Symptom | Recovery Action |
 | :--- | :--- | :--- |
 | Pre-login OIDC / Gmail preflight | `RS_DEV_PREFLIGHT_FAILED` or `GMAIL_READONLY_PREFLIGHT_FAILED` | Inspect OIDC claims / Worker status or Gmail OAuth secret validity; no Roblox login was attempted. |
-| Roblox login / 2FA | `EMAIL_CODE_FORM_NOT_PRESENT_AFTER_OFFICIAL_CHALLENGE`, `OFFICIAL_EMAIL_CHALLENGE_NOT_OFFERED`, CAPTCHA | Download completed job log, inspect safe selector diagnostics (`SAFE_2FA_CONTEXT`), fix selector + add unit tests in `feature`, verify CI green before a single retry. Never bypass 2FA or blind-click. |
+| Confirmed CAPTCHA or account protection | `CAPTCHA_CHALLENGE_CONFIRMED`, exit 31, or a protected prompt | Stop. Record the run, attempt and classification only. No remote desktop, input relay or automatic sign-in retry. |
+| Device approval | `awaiting_device_approval` on the current run | Let the owner verify the matching official Roblox request. Monitor the same job until it resumes, expires or stops. |
+| Login or 2FA selector | `EMAIL_CODE_FORM_NOT_PRESENT_AFTER_OFFICIAL_CHALLENGE` or `OFFICIAL_EMAIL_CHALLENGE_NOT_OFFERED` | Review sanitized classifications before attributing the failure to selectors. Test confirmed fixes without credentials. |
 | Official MCP setup / stdio | `OFFICIAL_STDIO_STAGE` failure or `STUDIO_MCP_SETUP_AND_TUNNEL_DOCTOR_VERIFIED` not reached | Inspect `MCP_PREF_SAFE_DIAG`, `MCP_FIRST_PARTY_PREF_RESTART_RESULT`, `MCP_AUTH_TOKEN_PRIMED`, `OFFICIAL_STUDIO_PROOF_SHAPE`. Never fabricate `mcp.bat`. |
 | Selected Place verification | `RS_PLACE_SMOKE_NATIVE_READ_FAILED` or `RS_DEVELOPMENT_SELECTED_PLACE_NO_LONGER_VERIFIED` | Inspect `RS_PLACE_LAUNCH_*` and `OFFICIAL_STUDIO_PROOF_SHAPE` lines; debug `ci/https-mcp/place_open.py`, `studio_session.py`, `dev_runner.py` with unit tests before retrying. |
 | Antigravity OAuth failure | Redirect URI / DCR error during Antigravity sign-in | Check whether Antigravity uses loopback (`http://localhost:<port>/...` or `127.0.0.1`). If so, enable `allow_any_on_loopback: true` and `allow_any_on_localhost: true` on the Cloudflare Access app (policy remains owner-email-only) and record in `docs/SECURITY.md`. |
@@ -42,7 +46,7 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 ## 4. Infrastructure Rollback Procedures
 
 ### Cloudflare Worker (`roblox-mcp`)
-- Planned deployment (v11, 2026-12-26): adds OIDC-authenticated `POST /development/status` + static read-only `get_ci_status` MCP tool with strict enum allowlist and backward-compatible Durable Object snapshot persistence (update exact Version ID after deployment).
+- Worker v11 includes OIDC-authenticated `POST /development/status` and the read-only `get_ci_status` MCP tool. See [status verification](https://github.com/mok9900/roblox/actions/runs/52066389148). Verify the deployed version again before any rollback.
 - Verified rollback version (v10, 2026-12-06): `d1f4700f-ba4b-4392-8a2e-df3103404577`
 - Previous verified version (v9): `462074ad-1e5c-415b-a251-b1bc025aab8b`
 - Roll back via Cloudflare Workers Versions / Deployments API targeting `d1f4700f-ba4b-4392-8a2e-df3103404577` at 100%, preserving all four bindings.

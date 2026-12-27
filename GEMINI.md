@@ -1,5 +1,7 @@
 # GEMINI.md — Antigravity Project Guide (`mok9900/roblox`)
 
+[공동 작업 지침](AGENTS.md)과 [현재 진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md)을 먼저 읽는다. 변경, 시험, 배포, 오류 또는 인계 직후 [이 브랜치의 작업 기록](docs/WORK_LOG.md)을 갱신하고 GitHub에 반영됐는지 확인한다.
+
 ## Purpose
 Operate official Roblox Studio MCP on **GitHub-hosted Windows Actions runners** (`windows-2022` / `windows-2025`) and expose verified, owner-authenticated MCP access to both **Google Antigravity** and **ChatGPT** via the Cloudflare HTTPS MCP Relay (`https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp`).
 

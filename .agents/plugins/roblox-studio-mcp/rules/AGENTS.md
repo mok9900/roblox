@@ -1,5 +1,7 @@
 # Roblox Studio MCP — Safety & Verification Rules
 
+[공동 작업 지침](https://github.com/mok9900/roblox/blob/main/AGENTS.md)과 [현재 진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md)을 먼저 읽는다. 변경, 시험, 배포, 오류 또는 인계 직후 [이 브랜치의 작업 기록](https://github.com/mok9900/roblox/blob/main/docs/WORK_LOG.md)을 갱신하고 GitHub에 반영됐는지 확인한다.
+
 - **GitHub-hosted Windows runners only**: Never use a personal PC, self-hosted runner, or persistent external server to run Roblox Studio.
 - **Read-only by default**: Never edit, mutate, or publish real Roblox Places without explicit owner approval for the exact Place/Universe ID. Default automated testing uses only the pinned local `ci_only_baseplate_test` fixture.
 - **Strict MCP verification**: Never claim MCP connection success from HTTP 200 responses, synthetic fixtures, mocks, Tunnel Doctor output, or `verify_ci_studio` offline/unavailable responses.

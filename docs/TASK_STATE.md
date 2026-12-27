@@ -1,38 +1,32 @@
-# Live checkpoint (2026-12-27 KST)
+# Roblox Studio MCP 진행 상황
 
-The earlier handoff below is historical. The production Worker is now v11, with the four static methods including get_ci_status. The private rstest 1.1.0 client can also monitor the legacy verify_ci_studio result. When it reports source=ci_status, verified=false, no official Studio has been verified. Match status.runner_id to the GitHub run and attempt, check freshness and wait next_check_seconds while startup is progressing. A status_only diagnostic sends preflight and completed with the status_only tag. It never launches Roblox, and its result cannot prove Studio access.
+**2026-12-27 KST · 실제 로그인 차단 · 지정 플레이스 MCP 미확인**
 
-Run 52063587979 attempt 1 timed out in post-login UI observation. The feature branch fix 10e81be passed 185 Windows Python tests and five jobs. Attempt 2 failed earlier with CAPTCHA_CHALLENGE_CONFIRMED (31), so live verification of the new timeout and selected Place remains pending. Do not automatically retry after a CAPTCHA or account protection event. No interactive owner desktop is available on these runners. When Roblox offers official trusted-device approval, the same job waits for confirmation and continues automatically. Do not request or forward credentials or challenge content.
+[진행 이력 #1](https://github.com/mok9900/roblox/issues/1) · [Actions](https://github.com/mok9900/roblox/actions) · [릴레이 작업 기록](WORK_LOG.md) · [Windows 작업 기록](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [안티그래비티 지시문](ANTIGRAVITY_PROMPT.md)
 
-Current target is read-only Universe 10754452512 / Place 111509469183927. Single-host mode dev_hours=0 includes setup in the 358-minute budget. Only a fresh official_studio_mcp proof for these exact IDs is conclusive.
+## 무엇이 확인됐나
 
----
+| 범위 | 확인된 결과 | 근거 |
+| --- | --- | --- |
+| 실제 로그인 | 1차는 인증 후 Studio 상태 확인 시간이 만료됐다. 2차는 `CAPTCHA_CHALLENGE_CONFIRMED` 코드 31로 12단계에서 중단됐다. 13단계 서비스는 시작되지 않았다. | [1차](https://github.com/mok9900/roblox/actions/runs/52063587979/attempts/1) · [2차 작업](https://github.com/mok9900/roblox/actions/runs/52063587979/job/160984262357) |
+| 상태 전송 | Worker v11에 사전 점검과 종료가 전달됐다. 이 실행에서 Studio 작업은 건너뛰었다. `source=ci_status`, `verified=false`였다. | [상태 전용 실행](https://github.com/mok9900/roblox/actions/runs/52066389148) |
+| HTTPS 릴레이 | `7478916` 기준 Python 55개와 Node 23개 통과 | [회귀 테스트](https://github.com/mok9900/roblox/actions/runs/52068435590) |
+| Windows 준비 | `5e097a8` 기준 Python 197개, Windows 작업 6개 통과. 빈 Edge 프로필을 같은 작업에서 다시 여는 동작 확인 | [Windows 테스트](https://github.com/mok9900/roblox/actions/runs/52068293265) |
+| 미확인 | 실제 계정 로그인 유지, 지정 플레이스 열기, 해당 인스턴스의 공식 MCP 읽기 | 새 Windows 머신으로 브라우저 인증 상태를 내보내지 않는다. [세션 동작](SAME_JOB_SESSION.md) |
 
-# Task State & Handoff Tracker
+## 다음 작업
 
-**Last updated:** 2026-12-26 19:29 KST  
-**Active `main` base SHA:** `58f4a0f` (adding Worker v11 status beacon)  
-**Active `feature/studio-openai-tunnel-assisted` base SHA:** `bf73346` (adding status beacon hooks)
+1. [현재 실행](https://github.com/mok9900/roblox/actions)과 두 작업 기록을 대조한다. 대기 시간이 지났다는 이유로 보호 화면이 사라졌다고 판단하지 않는다. 같은 실패에 대해 로그인이나 워크플로를 반복하지 않는다.
+2. 새로운 실행이 따로 허용돼 진행 중이라면 `get_ci_status` 또는 `verify_ci_studio`에서 실행 ID, 시도 번호, 최신 시각을 확인한다. `awaiting_device_approval`일 때에만 소유자에게 Roblox 공식 앱 요청과 남은 시간을 알린다. `next_check_seconds`에 맞춰 같은 작업을 관찰한다. 캡챠는 별도 상태이며 중단된 작업은 다른 기기 승인으로 재개할 수 없다.
+3. 실행이 끝나거나 차단되면 중단 사유를 기록한다. 다음 작업자는 실제로 확인하지 못한 단계를 그대로 남긴다. 인증과 무관한 회귀 검증은 계속할 수 있다.
+4. [공동 작업 규칙](../AGENTS.md)에 따라 의미 있는 작업마다 해당 브랜치 기록을 갱신하고 푸시 결과를 확인한다. 이 문서는 두 브랜치가 공유하는 최신 요약이다.
 
-## Completion Checklist (Mapped to Final Acceptance Criteria)
+## 실행과 검증
 
-| # | Goal | Status | Evidence / Blocker |
-| :-: | :--- | :---: | :--- |
-| 1 | Environment setup (Git, `gh` CLI, Python/PyJWT, Node, repo clone + feature worktree) | **DONE** | `gh` v2.108.0 installed; `C:\Users\PC\.gemini\antigravity\scratch\roblox` cloned. |
-| 2 | Level 0–2 local & CI regressions (`main` + `feature`) | **DONE** | `main@c6c25cf`: Python 38/38 + Node 19/19 (CI `#51911014701`). `feature@9b98df6`: Python 169/169 + PS1 AST 14/14 (5-job Windows CI `#51929711340` 5/5 green). |
-| 3 | Cloudflare Access DCR whitelist for Antigravity | **DONE** | Added both official Antigravity callbacks (`https://antigravity.google/oauth-callback` & `https://antigravity.google.com/oauth/callback`) additively to `Roblox MCP private OAuth`. |
-| 4 | Antigravity global & workspace MCP config + handoff docs | **DONE** | Registered `roblox-studio-relay` in global `~/.gemini/config/mcp_config.json` (refreshed via `RefreshMcpServers`), preserved workspace plugin `.agents/plugins/roblox-studio-mcp/*`, updated `AGENTS.md`, `GEMINI.md`, `docs/*`, and feature `.github/AI_HANDOFF_ROBLOX_MCP.md`. |
-| 5 | Antigravity OAuth sign-in & auth-path verification (`roblox-studio-relay`) | **DONE** | User completed OAuth; 3 tools cached (`verify_ci_studio`, `list_studio_tools`, `call_studio_tool`); live Worker round-trips verified offline (`verify_ci_studio` → unavailable, `list_studio_tools` → `{"tools":[]}`) with zero 403/redirect errors. |
-| 6 | Studio `version-f5b76192db064e09` auth hardening + real-time MCP status beacon (`get_ci_status`) | **DONE (Code + Local Tests; Deploying Worker v11)** | `feature`: `ad1c3c9` (Edge focus), `9b98df6` (opaque Start Page EditFile proof), `bf73346` (12-class classifier, exit codes `31–37`, `DEVICE_APPROVAL_REQUIRED` 180s auto-resume, 5/5 CI `#51932529053`), plus status beacon hooks in `login-ui.py` & `session.ps1`. `main`: `58f4a0f` (`auth_guard.py`, `rs-dev-initial-0`, CI `#51932533120`), plus `/development/status` + `get_ci_status` MCP tool (`48/48` Python + `21/21` Node). |
-| 7 | Live Run A (Levels 3–8: local `ci_only_baseplate_test`, max single-runner duration `dev_hours=0`, Antigravity live read-only MCP call) | **PAUSED (Awaiting Cooldown — No Repeated Login)** | Run `#51930024681` (`Document:2, Button:cancel, edits=0, texts=3, captcha_hint=False`) was **not confirmed CAPTCHA** (legacy classifier ignored `Text` controls and nested `Document:2`). Retries intentionally paused until cooldown window clears; next single run will emit exact `AUTH_CHALLENGE_CLASSIFIED` and support Second-Device Approval auto-resume if prompted. |
-| 8 | Live Run A (Level 9: ChatGPT `rstest` live call during same session) | **PENDING** | Historical pass in Run `#46124366775`; re-verify during next active runner session. |
-| 9 | Live Run B / Approved Place read-only open (Level 10: Universe `10754452512` / Place `111509469183927`) | **PENDING (Owner Approved)** | Owner explicitly approved read-only open of Universe `10754452512` / Place `111509469183927` without modifying original Place; execute via live `open_studio_place` once runner registers. |
-| 10 | OpenAI Secure MCP Tunnel (`Roblox_Studio` ChatGPT app) | **BLOCKED (External UI)** | Requires user action in signed-in ChatGPT Plugins UI (`Connection: Tunnel` → `Roblox Studio MCP Auto Chatgpt with GitHub Action`) and OpenAI Platform workspace binding. |
-| 11 | GitHub Issue #1 update & final handover | **DONE (Checkpoint Updated)** | Updated with full 2026-12-26 evidence, commits, and block details. |
+- Studio는 GitHub 호스팅 Windows에서만 실행한다. 현재 경로는 `main`의 `roblox-workers-relay-dev.yml`과 HTTPS 릴레이다. `dev_hours=0`, `dev_allow_local_edits=false`로 한 머신에서 준비와 복구를 포함해 최대 358분을 쓴다. 취소와 종료 시각을 지키고 후속 머신을 자동으로 시작하지 않는다.
+- 인증이 필요한 실행을 중복 시작하지 않는다. 인증 보호 화면에서 재로그인하지 않는다. [GitHub Actions 이용 조건](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)에 따라 러너의 원격 데스크톱을 제공하지 않는다. 인증 화면이나 입력을 중계하지 않는다. Roblox가 직접 제시한 기기 승인만 같은 실행에서 소유자의 확인을 기다린다.
+- 기본 검증 대상은 로컬 `ci_only_baseplate_test`다. 사용자가 지정한 Universe `10754452512` / Place `111509469183927`는 읽기 전용이며 수정·게시하지 않는다. 해당 실행과 시도가 일치하는 최신 `verified=true`, `source=official_studio_mcp`, `selected_place.status=opened`, 두 ID와 `read_only=true` 및 읽기 전용 조회 결과를 대조해야 대상 연결을 보고할 수 있다. CI 성공 또는 상태 신호만으로 연결을 선언하지 않는다.
 
-## Next Action Order
-1. Wait for Roblox's security challenge / rate-limit window to clear (no immediate repeat login attempts or CAPTCHA bypass).
-2. Dispatch **one** clean cloud run of `.github/workflows/roblox-workers-relay-dev.yml` (`windows_runner=windows-2022`, `dev_hours=0` for ~358 min max lifetime, `dev_allow_local_edits=false`, empty smoke IDs) using `feature@9b98df6`.
-3. Once Step 13 enters `in_progress`, verify in Antigravity: `verify_ci_studio` (`verified=true, matching_local_fixtures=1`), `list_studio_tools` (save live schemas to `docs/MCP_TOOL_SCHEMAS.json`), `call_studio_tool("list_roblox_studios")` (`ci_only_baseplate_test`, `persistedToCloud=false`), and `get_studio_state`.
-4. Have user invoke ChatGPT `rstest` `verify_ci_studio` against the same active session (Level 9).
-5. In the same active read-only session, invoke `call_studio_tool("open_studio_place", {"universe_id":"10754452512","place_id":"111509469183927"})` → `get_open_place_status` → `get_studio_state` → `verify_ci_studio` (`selected_place.status="opened"`) and keep the runner alive within its ~358-minute hosted budget.
+## 이전 자료
+
+[이전 진행표와 Antigravity 작업 이력](https://github.com/mok9900/roblox/blob/74789162dd391304b3932179556beb9ce1a44b87/docs/TASK_STATE.md)은 당시의 테스트와 설정을 참고할 때 사용한다. 이전 버전의 재시작 순서는 폐기했다.
