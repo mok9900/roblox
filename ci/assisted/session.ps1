@@ -24,45 +24,64 @@ if ($active.Count -eq 0) {
     Start-Process -FilePath $env:STUDIO_EXE | Out-Null
 }
 Start-Sleep -Seconds 3
-Write-Host 'Checking a uniquely labeled native Studio login form before browser fallback.'
-# Try each verified sign-in mode only when the preceding mode did not
-# enter any credentials. Never retry after an ambiguous/partial submission.
-# The native Studio login form provides the most reliable, explicitly
-# labeled official email-OTP challenge. Prefer it over a browser fallback.
-# A brand-new runner sometimes displays a blank Studio welcome window;
-# restart it ONCE before any secrets are submitted, then retry native UIA.
-python .\ci\assisted\native-studio-login.py
-$nativeResult = $LASTEXITCODE
-if ($nativeResult -eq 10) {
-    Write-Host 'PRE_CREDENTIAL_NATIVE_RESTART: no verified native fields; restart Studio once before considering browser.'
-    Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 4
-    Start-Process -FilePath $env:STUDIO_EXE | Out-Null
-    Start-Sleep -Seconds 8
+# A positive UI observation only skips input. EditFile and MCP must still verify.
+$health = (& python .\ci\assisted\session_health.py | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $health -notin @('signed','login','unknown','challenge')) { throw 'SESSION_PROBE_FAILED' }
+if ($health -eq 'challenge') { throw 'SESSION_PROTECTED_PROMPT' }
+if ($env:RS_RECHECK -eq '1' -and $health -eq 'unknown') { throw 'SESSION_RECHECK_INCONCLUSIVE' }
+$loginExit = 0
+$reused = $health -eq 'signed'
+if ($reused) {
+    Write-Host 'STUDIO_SESSION_PRESENT: checking isolated editor without submitting credentials.'
+} else {
+    # On an initial empty VM, the existing guarded selectors must still
+    # confirm the actual form before any credential input.
+    if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage submitting_login }
+    Write-Host 'Checking a uniquely labeled native Studio login form before browser fallback.'
+    # Try each verified sign-in mode only when the preceding mode did not
+    # enter any credentials. Never retry after an ambiguous/partial submission.
+    # The native Studio login form provides the most reliable, explicitly
+    # labeled official email-OTP challenge. Prefer it over a browser fallback.
+    # A brand-new runner sometimes displays a blank Studio welcome window;
+    # restart it ONCE before any secrets are submitted, then retry native UIA.
     python .\ci\assisted\native-studio-login.py
     $nativeResult = $LASTEXITCODE
-}
-if ($nativeResult -eq 10) {
-    $env:ROBLOX_LOGIN_MODE = 'browser'
-    Write-Host 'NATIVE_STUDIO_UNAVAILABLE_AFTER_RESTART: validating official URI handler before guarded Edge login.'
-    ./ci/assisted/check-studio-auth-protocol.ps1 -RequireRegistered
-    Write-Host 'STUDIO_BROWSER_OAUTH_SAFE_TO_START: Windows protocol handler and Edge allowlist configured.'
-    python .\ci\assisted\visual-browser-login.py
-    $browserExit = $LASTEXITCODE
-    if ($browserExit -ne 0) {
-        if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($browserExit, 1), 255)) }
-        throw 'Visual Roblox browser sign-in failed closed; no blind credentials retry.'
+    if ($nativeResult -eq 10 -and $env:RS_RECHECK -ne '1') {
+        Write-Host 'PRE_CREDENTIAL_NATIVE_RESTART: no verified native fields; restart Studio once before considering browser.'
+        Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 4
+        Start-Process -FilePath $env:STUDIO_EXE | Out-Null
+        Start-Sleep -Seconds 8
+        python .\ci\assisted\native-studio-login.py
+        $nativeResult = $LASTEXITCODE
     }
-} elseif ($nativeResult -ne 0) {
-    if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($nativeResult, 1), 255)) }
-    throw 'Native Studio login form failed safe validation; aborting without blind input.'
-} else {
-    $env:ROBLOX_LOGIN_MODE = 'native'
+    if ($nativeResult -eq 10) {
+        $env:ROBLOX_LOGIN_MODE = 'browser'
+        Write-Host 'NATIVE_STUDIO_UNAVAILABLE_AFTER_RESTART: validating official URI handler before guarded Edge login.'
+        ./ci/assisted/check-studio-auth-protocol.ps1 -RequireRegistered
+        Write-Host 'STUDIO_BROWSER_OAUTH_SAFE_TO_START: Windows protocol handler and Edge allowlist configured.'
+        python .\ci\assisted\visual-browser-login.py
+        $browserExit = $LASTEXITCODE
+        if ($browserExit -eq 11) {
+            $reused = $true
+            Write-Host 'EDGE_SESSION_RETURNED_TO_STUDIO'
+        } elseif ($browserExit -ne 0) {
+            if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($browserExit, 1), 255)) }
+            throw 'Visual Roblox browser sign-in failed closed; no blind credentials retry.'
+        }
+    } elseif ($nativeResult -ne 0) {
+        if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($nativeResult, 1), 255)) }
+        throw 'Native Studio login form failed safe validation; aborting without blind input.'
+    } else {
+        $env:ROBLOX_LOGIN_MODE = 'native'
+    }
+    if (-not $reused) {
+        $env:ROBLOX_PRIMARY_SUBMITTED = '1'
+        Write-Host 'Continuing official Roblox app approval or encrypted Gmail 2FA.'
+        python .\ci\assisted\login-ui.py
+        $loginExit = $LASTEXITCODE
+    }
 }
-$env:ROBLOX_PRIMARY_SUBMITTED = '1'
-Write-Host 'Continuing official Roblox app approval or encrypted Gmail 2FA.'
-python .\ci\assisted\login-ui.py
-$loginExit = $LASTEXITCODE
 if ($loginExit -eq 12) {
     Write-Host 'STUDIO_LOGIN_OPAQUE_UI_VERIFYING_VIA_EDITFILE: 2FA or official approval completed with no remaining challenge; verifying signed-in state via isolated local Baseplate EditFile.'
 } elseif ($loginExit -ne 0) {

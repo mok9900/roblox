@@ -104,6 +104,9 @@ def browser_form():
     seen=[]
     for win in windows("msedge.exe"):
         try:
+            expected_pid = os.environ.get("RS_EDGE_SESSION_PID")
+            if expected_pid and str(win.element_info.process_id) != expected_pid:
+                continue
             if "roblox" not in (win.window_text() or "").lower(): continue
             wr=win.rectangle()
             users=[]; passwords=[]
@@ -279,7 +282,13 @@ while time.monotonic()<deadline:
     form=browser_form()
     if form: break
     time.sleep(2)
-if not form: raise SystemExit("ROBLOX_EDGE_TWO_INPUT_FORM_NOT_VERIFIED")
+if not form:
+    # A retained browser session may have completed the official callback.
+    # Never infer success from a missing form or a browser URL.
+    from session_health import probe
+    if probe() == "signed":
+        raise SystemExit(11)
+    raise SystemExit("ROBLOX_EDGE_TWO_INPUT_FORM_NOT_VERIFIED")
 win,edits=form
 # No credentials until origin, foreground, and one physical submit target
 # have all been independently checked. UIA can duplicate the same rectangle.
