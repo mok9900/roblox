@@ -202,6 +202,10 @@ def fetch_workflow_runs(repo, token, workflows=AUTH_WORKFLOWS, per_page=15, open
         for r in data.get("workflow_runs") or []:
             if not isinstance(r, dict):
                 continue
+            # Diagnostic success never clears a recent login failure.
+            if (wf == "roblox-workers-relay-dev.yml" and r.get("status") == "completed"
+                    and r.get("display_title") == "RS status check (no Roblox login)"):
+                continue
             collected.append({
                 "id": r.get("id"),
                 "workflow": wf,

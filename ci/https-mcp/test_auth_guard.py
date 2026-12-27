@@ -15,6 +15,19 @@ class AuthGuardTests(unittest.TestCase):
     def _iso(self, minutes_ago):
         return (self.now - timedelta(minutes=minutes_ago)).isoformat().replace("+00:00", "Z")
 
+    def test_diagnostic_run_does_not_reset_login_cooldown(self):
+        import io, json
+        rows = [
+            {"id": 1, "created_at": self._iso(14), "status": "completed", "conclusion":"failure"},
+            {"id": 2, "created_at": self._iso(12), "status": "completed", "conclusion":"failure"},
+            {"id": 3, "created_at": self._iso(7), "status": "completed", "conclusion":"success",
+             "display_title": "RS status check (no Roblox login)"},
+        ]
+        def opened(*args, **kwargs):
+            return io.BytesIO(json.dumps({"workflow_runs":rows}).encode())
+        runs = ag.fetch_workflow_runs(ag.REPO, "test", ["roblox-workers-relay-dev.yml"], opener=opened)
+        self.assertTrue(ag.evaluate_cooldown(runs, now_utc=self.now, current_run_id="4")["blocked"])
+
     def test_overlap_blocks_same_or_cross_workflow_active_run(self):
         runs = [
             {"id": 100, "workflow": "roblox-workers-relay-dev.yml", "status": "in_progress"},

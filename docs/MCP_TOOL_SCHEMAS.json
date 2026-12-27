@@ -11,7 +11,7 @@
   "static_tools": [
     {
       "name": "verify_ci_studio",
-      "description": "Read-only live proof of the official Studio MCP on the GitHub-hosted Windows runner; does not edit or publish.",
+      "description": "Read-only live Studio proof or verified=false with CI status. While starting, poll after next_check_seconds. Stop on blocked or inactive. Never solve challenges or replay sign-in.",
       "inputSchema": {
         "type": "object",
         "properties": {},

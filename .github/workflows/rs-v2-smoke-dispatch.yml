@@ -11,6 +11,22 @@ concurrency:
   group: rs-v2-smoke-dispatch
   cancel-in-progress: false
 jobs:
+  check-reporting:
+    if: >-
+      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify hosted status reporting without Roblox login'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch only the status check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/mok9900/roblox/actions/workflows/roblox-workers-relay-dev.yml"
+          active="$(gh api "$endpoint/runs?per_page=30" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+          [[ "$active" == "0" ]] || exit 1
+          printf '%s' '{"ref":"main","inputs":{"status_only":"true"}}' | gh api --method POST "$endpoint/dispatches" --input -
   launch:
     if: >-
       github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: launch single-machine read-only MCP with selected Place verification'

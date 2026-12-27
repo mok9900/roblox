@@ -1,7 +1,12 @@
 name: RS development session - bounded rolling handoff
+run-name: ${{ inputs.status_only && 'RS status check (no Roblox login)' || 'RS development session' }}
 on:
   workflow_dispatch:
     inputs:
+      status_only:
+        description: 'Test OIDC status delivery only (no Roblox login, no Studio session)'
+        type: boolean
+        default: false
       windows_runner:
         description: "Official GitHub-hosted Windows image"
         type: choice
@@ -59,7 +64,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  status-check:
+    if: ${{ inputs.status_only }}
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check status delivery without a Roblox account
+        shell: pwsh
+        run: |
+          @'
+          import sys, time
+          sys.path.insert(0, "ci/https-mcp")
+          from runner import Runner
+          from status_reporter import report_status
+          client = Runner()
+          pre = client.post("/development/preflight")
+          if pre.get("authenticated") is not True or pre.get("owner_oauth_configured") is not True:
+              raise SystemExit("STATUS_PROBE_PREFLIGHT_FAILED")
+          def send(stage):
+              if not report_status(stage, signals=["status_only"], client=client):
+                  raise SystemExit("STATUS_PROBE_WRITE_FAILED")
+              print("STATUS_PROBE_ACCEPTED", stage, flush=True)
+          send("preflight")
+          # Leave one normal polling interval for an authenticated observer.
+          time.sleep(30)
+          send("completed")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'STATUS_PROBE_FAILED' }
   github-hosted-roblox-mcp:
+    if: ${{ !inputs.status_only }}
     name: Ephemeral Windows Roblox Studio → Cloudflare HTTPS relay
     # No local/self-hosted runner or persistent Windows machine.
     runs-on: ${{ inputs.windows_runner || 'windows-2022' }}

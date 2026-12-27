@@ -9,7 +9,7 @@ const REPO_ID = "911533556";
 const PROBE = REPO + "/.github/workflows/roblox-workers-relay-test.yml@refs/heads/main";
 const LIVE = REPO + "/.github/workflows/roblox-workers-relay-live.yml@refs/heads/main";
 const DEV = REPO + "/.github/workflows/roblox-workers-relay-dev.yml@refs/heads/main";
-const TOOL = {name:"verify_ci_studio",description:"Read-only live proof of the official Studio MCP on the GitHub-hosted Windows runner; does not edit or publish.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
+const TOOL = {name:"verify_ci_studio",description:"Read-only live Studio proof or verified=false with CI status. While starting, poll after next_check_seconds. Stop on blocked or inactive. Never solve challenges or replay sign-in.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
 const STATUS_TOOL = {name:"get_ci_status",description:"Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
 const keys = new Map();
 const decoder = new TextDecoder("utf-8",{fatal:true});
@@ -116,6 +116,41 @@ export async function attachPlaceStatus(proof,catalog,dev){
   }catch{}
   return {...proof,content:[{type:"text",text:JSON.stringify({...base,selected_place:selected})}]};
 }
+// Clients that cached only verify_ci_studio can monitor setup without
+// treating a runner heartbeat, a cached status or a test as Studio proof.
+export async function statusResult(dev,verification=false){
+  try{
+    const response=await dev.fetch("https://relay.internal/development/status_get",{method:"POST"});
+    if(!response.ok)throw Error("status unavailable");
+    const v=await response.json();
+    if(typeof v?.runner_active!=="boolean"||!Object.hasOwn(v,"status"))throw Error("invalid status");
+    const s=v.status, age=v.age_seconds;
+    let monitor="idle", next=0, remaining=0;
+    if(v.runner_active){
+      monitor="verify_studio";
+      next=5;
+    }else if(s){
+      if(s.stage==="blocked")monitor="blocked";
+      else if(["completed","deadline_reached"].includes(s.stage))monitor="finished";
+      else if(!Number.isSafeInteger(age)||age<0)monitor="stale";
+      else if(s.stage==="awaiting_device_approval"){
+        remaining=Math.max(0,s.wait_seconds-age);
+        monitor=remaining?"device_approval":"stale";
+        next=Math.min(10,remaining);
+      }else if(s.stage==="registered"||age>600)monitor="stale";
+      else{monitor="starting";next=15;}
+    }
+    const value={...v,monitor,next_check_seconds:next,approval_seconds_left:remaining};
+    if(verification){
+      value.verified=false;
+      value.source="ci_status";
+    }
+    return {content:[{type:"text",text:JSON.stringify(value)}],isError:false};
+  }catch{
+    return {content:[{type:"text",text:"CI status unavailable. No Studio connection verified."}],isError:true};
+  }
+}
+
 async function rpc(req,env) {
   let m;
   try{m=await readBody(req);}catch{return json({error:"Invalid body"},400);}
@@ -143,12 +178,7 @@ async function rpc(req,env) {
   if(m.method!=="tools/call")return err(-32601,"Method not found");
   if(p.name==="get_ci_status"){
     if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
-    try{
-      const s=await dev.fetch("https://relay.internal/development/status_get",{method:"POST"});
-      if(!s.ok)return ok({content:[{type:"text",text:JSON.stringify({runner_active:false,status:null})}],isError:true});
-      const v=await s.json();
-      return ok({content:[{type:"text",text:JSON.stringify(v)}],isError:false});
-    }catch{return ok({content:[{type:"text",text:"CI status unavailable."}],isError:true});}
+    return ok(await statusResult(dev));
   }
   if(p.name==="list_studio_tools"){
     if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
@@ -172,7 +202,7 @@ async function rpc(req,env) {
     }catch{return ok({content:[{type:"text",text:"Development request failed; outcome unknown."}],isError:true});}
   }
   if(action.name!==TOOL.name||p.name!==TOOL.name)return err(-32602,"Development runner unavailable or tool denied");
-  const unavailable=()=>ok({content:[{type:"text",text:"Live CI Studio verification unavailable; no connection claimed."}],isError:true});
+  const unavailable=async()=>ok(await statusResult(dev,true));
   try{
     const broker=env.RELAY.get(env.RELAY.idFromName("single-ci"));
     const r=await broker.fetch("https://relay.internal/request",{method:"POST"});

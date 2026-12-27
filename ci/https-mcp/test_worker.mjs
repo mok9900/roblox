@@ -298,3 +298,47 @@ test("legacy v1 durable snapshot without status field restores cleanly",async()=
   assert.equal(got.runner_active,false);
   assert.equal(got.status,null);
 });
+
+import {statusResult} from "./worker.mjs";
+
+test("cached verifier reports progress and device expiry, never a Studio proof",async()=>{
+  let now=5000;
+  const b=new DevelopmentBroker({now:()=>now});
+  const dev={fetch:async url=>{
+    assert.equal(new URL(url).pathname,"/development/status_get");
+    return Response.json(b.getStatus().value);
+  }};
+  const read=async()=>{
+    const r=await statusResult(dev,true);
+    assert.equal(r.isError,false);
+    const v=JSON.parse(r.content[0].text);
+    assert.equal(v.verified,false);assert.equal(v.source,"ci_status");
+    return v;
+  };
+  assert.equal((await read()).monitor,"idle");
+  b.reportStatus("101:2",{stage:"preflight"});
+  assert.equal((await read()).next_check_seconds,15);
+  b.reportStatus("101:2",{stage:"awaiting_device_approval",wait_seconds:180,classification:"DEVICE_APPROVAL_REQUIRED"});
+  now+=177000;
+  const v=await read();
+  assert.equal(v.monitor,"device_approval");assert.equal(v.approval_seconds_left,3);assert.equal(v.next_check_seconds,3);
+  now+=3000;
+  assert.equal((await read()).monitor,"stale");
+  b.reportStatus("101:2",{stage:"verifying_baseplate"});
+  assert.equal((await read()).monitor,"starting");
+  b.reportStatus("101:2",{stage:"registered"});
+  assert.equal((await read()).monitor,"stale");
+});
+
+test("blocked challenge is terminal and cannot trigger another login",async()=>{
+  const b=new DevelopmentBroker();
+  b.reportStatus("102:1",{stage:"blocked",classification:"CAPTCHA_CHALLENGE_CONFIRMED",exit_code:31});
+  const dev={fetch:async()=>Response.json(b.getStatus().value)};
+  for(const verification of [true,false]){
+    const result=await statusResult(dev,verification);
+    const v=JSON.parse(result.content[0].text);
+    assert.equal(v.monitor,"blocked");assert.equal(v.next_check_seconds,0);
+    assert.equal(v.status.exit_code,31);assert.notEqual(v.verified,true);
+  }
+  assert.equal((await statusResult({fetch:async()=>new Response(null,{status:503})},true)).isError,true);
+});

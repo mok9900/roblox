@@ -1,3 +1,13 @@
+# Live checkpoint (2026-12-27 KST)
+
+The earlier handoff below is historical. The production Worker is now v11, with the four static methods including get_ci_status. The private rstest 1.1.0 client can also monitor the legacy verify_ci_studio result. When it reports source=ci_status, verified=false, no official Studio has been verified. Match status.runner_id to the GitHub run and attempt, check freshness and wait next_check_seconds while startup is progressing. A status_only diagnostic sends preflight and completed with the status_only tag. It never launches Roblox, and its result cannot prove Studio access.
+
+Run 52063587979 attempt 1 timed out in post-login UI observation. The feature branch fix 10e81be passed 185 Windows Python tests and five jobs. Attempt 2 failed earlier with CAPTCHA_CHALLENGE_CONFIRMED (31), so live verification of the new timeout and selected Place remains pending. Do not automatically retry after a CAPTCHA or account protection event. No interactive owner desktop is available on these runners. When Roblox offers official trusted-device approval, the same job waits for confirmation and continues automatically. Do not request or forward credentials or challenge content.
+
+Current target is read-only Universe 10754452512 / Place 111509469183927. Single-host mode dev_hours=0 includes setup in the 358-minute budget. Only a fresh official_studio_mcp proof for these exact IDs is conclusive.
+
+---
+
 # Task State & Handoff Tracker
 
 **Last updated:** 2026-12-26 19:29 KST  
