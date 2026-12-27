@@ -59,12 +59,18 @@ Implemented on `feature/studio-openai-tunnel-assisted` and wired into `login-ui.
   1. **Proximity / IP mismatch:** Official Roblox documentation and DevForum guidance note Quick Login is designed for physically nearby devices and can fail or time out across divergent external IP footprints/regions (e.g., Korea residential ISP vs US Azure GitHub-hosted runner).
   2. **Public log prohibition:** A 6-character Quick Login code grants **full account access** and MUST NEVER be written to public GitHub Actions logs, Issues, or Artifacts. If ever adopted in the future, it would require a private owner-authenticated delivery channel (e.g., Cloudflare Access-authenticated Worker endpoint) and explicit live empirical testing of cross-region IP acceptance.
 
-### C. Direct User Completion of CAPTCHA on GitHub-Hosted Windows Runners — **SECURITY & POLICY ASSESSMENT**
+### C. Direct User Completion of CAPTCHA on GitHub-Hosted Windows Runners — **CLOUDFLARE-ACCESS-GATED noVNC ARCHITECTURE (2026-12-27 Owner Directive)**
 - **Automated CAPTCHA solving / bypass:** Strictly prohibited.
-- **Interactive remote desktop streaming (RDP/VNC/tmate) on GitHub-hosted runners:** **Not recommended / rejected as default design** because:
-  1. GitHub Additional Product Terms restrict using GitHub-hosted runners as interactive remote-desktop VMs.
-  2. Running interactive screen-streaming daemons on a public-repo runner with active browser credentials expands attack surface and credential-exposure risk.
-  3. **Preferred compliant strategy:** Prevent CAPTCHA triggers via strict pre-login anti-duplicate locks and consecutive-failure cooldown (`auth_guard.py`), rely on official Gmail 2FA + Second-Device Push Approval, and stop cleanly if CAPTCHA appears.
+- **Public / unauthenticated ports or third-party tunnels:** Strictly prohibited.
+- **Approved temporary owner-only direct authentication flow:**
+  1. **Local Windows VNC server (`ci/assisted/install-vnc.ps1` + `ci/assisted/vnc_session.py`):** Downloads official TightVNC 2.8.85 64-bit MSI with pinned SHA-256 and `Valid` GlavSoft Authenticode verification, extracts without system service install (`msiexec /a`), and runs `tvnserver.exe -run` strictly on `127.0.0.1` (`LoopbackOnly=1`, `AcceptHttpConnections=0`, `EnableFileTransfers=0`, `UseVncAuthentication=1` with per-session random 8-char memory-only password).
+  2. **Cloudflare Access + Durable Object WebSocket Relay (`ci/https-mcp/vnc_broker.mjs` + `auth_viewer_ui.mjs` + `novnc_loader.mjs`):**
+     - Existing `/mcp` Cloudflare Access OAuth app (`Roblox MCP private OAuth`) and Durable Objects (`development-v2`, `single-ci`) remain **100% untouched**.
+     - A dedicated owner-only Cloudflare Access Self-Hosted app (`Roblox MCP Direct Auth Viewer`, `/auth`) + separate binding (`CF_ACCESS_AUTH_AUD`) gates all viewer routes (`/auth/viewer`, `/auth/status`, `/auth/action`, `/auth/ws`, `/auth/novnc.js`).
+     - Dedicated Durable Object instance `"vnc-v1"` mints an ephemeral `session_id` + 256-bit `viewer_token` (NEVER returned to the GitHub runner so it can never leak into public CI logs!), served ONLY to the owner over `/mcp` (`get_auth_viewer` / `get_ci_status` / offline `verify_ci_studio`).
+     - Official `@novnc/novnc@1.7.0` RFB client is loaded with cryptographic SHA-256 pinning (`682acb49f2afa9e699b61b879a3e71485ba01a93f199e4ffda5424d3a656e757`) and strict `script-src 'self'` CSP.
+  3. **Automatic Revocation & Automation Resume (`login-ui.py` + `session.ps1`):**
+     - As soon as the owner completes CAPTCHA/login in `/auth/viewer` (advancing to Studio signed-in UI, Email 2FA code input, or settled opaque Studio Start Page → EditFile verification), or cancels/expires (`alarm()`), the DO wipes `viewer_token`, closes WebSockets (`4000`/`4002`/`4004`), and the runner kills `tvnserver.exe` + deletes `HKCU\Software\TightVNC` before resuming automated Baseplate → official `mcp.bat` → `dev_runner.py` setup!
 
 ---
 

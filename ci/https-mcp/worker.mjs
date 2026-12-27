@@ -2,7 +2,7 @@
 import {DurableDevelopmentRelay,verifiedDevelopmentProof} from "./development_broker.mjs";
 import {DurableVncRelay} from "./vnc_broker.mjs";
 import {AUTH_VIEWER_HTML,AUTH_VIEWER_JS} from "./auth_viewer_ui.mjs";
-import {NOVNC_RFB_JS} from "./novnc_rfb_bundle.mjs";
+import {loadVerifiedNoVnc} from "./novnc_loader.mjs";
 const HOST = "roblox-mcp.parcel-mcp-seojun.workers.dev";
 const URL_BASE = "https://" + HOST;
 const GH_ISSUER = "https://token.actions.githubusercontent.com";
@@ -286,7 +286,10 @@ export default {
       }
       if(u.pathname==="/auth/novnc.js"){
         if(req.method!=="GET")return json({error:"Method not allowed"},405);
-        return new Response(NOVNC_RFB_JS,{status:200,headers:authPageHeaders("application/javascript; charset=utf-8","private, max-age=3600")});
+        try{
+          const bytes=await loadVerifiedNoVnc();
+          return new Response(bytes,{status:200,headers:authPageHeaders("application/javascript; charset=utf-8","private, max-age=3600")});
+        }catch{return json({error:"noVNC client unavailable"},502);}
       }
       const vnc=env.RELAY.get(env.RELAY.idFromName("vnc-v1"));
       const sid=u.searchParams.get("sid")||"";

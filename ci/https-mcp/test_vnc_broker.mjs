@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { VncSessionBroker, DurableVncRelay } from "./vnc_broker.mjs";
+import { loadVerifiedNoVnc, _resetNoVncCacheForTest } from "./novnc_loader.mjs";
 import { statusResult } from "./worker.mjs";
 
 class MockSocket {
@@ -181,4 +184,16 @@ test("DO alarm auto-revokes expired session and statusResult surfaces interactiv
   const summary = await summaryResp.json();
   assert.equal(summary.active, false);
   assert.equal(summary.last_state, "expired");
+});
+
+test("loadVerifiedNoVnc rejects tampered bundle and accepts exact audited SHA-256 bytes", async () => {
+  _resetNoVncCacheForTest();
+  await assert.rejects(
+    loadVerifiedNoVnc(async () => new Response("console.log('tampered')", { status: 200 }), ["https://example.test/bad.js"]),
+    /integrity check failed/
+  );
+  const realBytes = fs.readFileSync(path.join(import.meta.dirname, "novnc-rfb.min.js"));
+  const loaded = await loadVerifiedNoVnc(async () => new Response(realBytes, { status: 200 }), ["https://example.test/good.js"]);
+  assert.equal(loaded.byteLength, realBytes.byteLength);
+  _resetNoVncCacheForTest();
 });
