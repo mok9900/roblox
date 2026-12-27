@@ -177,7 +177,7 @@ function connectRfb() {
 
   const wsUrl = "wss://" + window.location.host + "/auth/ws?sid=" + encodeURIComponent(SID) + "&t=" + encodeURIComponent(TOKEN);
   try {
-    const client = new RFB(screenEl, wsUrl, { wsProtocols: ["binary"] });
+    const client = new RFB(screenEl, wsUrl);
     client.scaleViewport = true;
     client.resizeSession = false;
     client.clipViewport = false;

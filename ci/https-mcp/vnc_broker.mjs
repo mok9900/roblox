@@ -510,6 +510,11 @@ export class DurableVncRelay {
       if (!this.broker.isAuthorizedViewer(sid, token)) {
         return jsonResp({ error: "Session invalid or expired" }, 403);
       }
+      if (this.broker.session && this.broker.session.state === "awaiting_user_auth") {
+        this.broker.session.state = "user_connected";
+        this.broker.session.updated_at = this.broker.now();
+        await this.persist();
+      }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
@@ -517,12 +522,11 @@ export class DurableVncRelay {
         safeCloseWs(server, 4003, "Session invalid or expired");
         return jsonResp({ error: "Session invalid or expired" }, 403);
       }
-      await this.persist();
       const proto = req.headers.get("Sec-WebSocket-Protocol") || "";
       const headers = proto.split(",").map(s => s.trim()).includes("binary")
         ? { "Sec-WebSocket-Protocol": "binary" }
-        : {};
-      return new Response(null, { status: 101, webSocket: client, headers });
+        : undefined;
+      return new Response(null, { status: 101, webSocket: client, ...(headers ? { headers } : {}) });
     }
 
     if (req.method !== "POST") return jsonResp({ error: "Method not allowed" }, 405);
