@@ -2,6 +2,20 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2026-12-27 19:09 KST · Antigravity · 실전 Studio MCP 연결 및 지정 Place(`10754452512`/`111509469183927`) Antigravity 라이브 검증 성공
+
+- 기준은 [main a66ae3f](https://github.com/mok9900/roblox/commit/a66ae3fcad4a20c513be3d2bf283da59a6904cdf), [Windows 8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e), Worker v13(`e0309e14`).
+- 실전 실행 [Run #52090513230 · 1차](https://github.com/mok9900/roblox/actions/runs/52090513230) (Job `161067974040`, `dev_hours=0`, 최대 ~358분 유지 중):
+  - 별도 CAPTCHA 없이 네이티브 로그인 + Gmail OAuth 2FA + `OPAQUE_STUDIO_UI_EDITFILE_VERIFYING`(exit 12 + 180초 타임아웃 수정) → 로컬 Baseplate 검증 → 공식 `mcp.bat`·`auth.token` 초기화 → Step 12 `success` → Step 13 `registered`(`catalog_size=11`)까지 자동 완주.
+  - Antigravity `roblox-studio-relay` 실호출 검증(Level 8 & Level 10 부분):
+    - `get_ci_status`: `runner_active=true`, `catalog_size=11`, `runner_id="52090513230:1"`, `stage="registered"`.
+    - `verify_ci_studio`: `{"verified": true, "matching_local_fixtures": 0, "source": "official_studio_mcp", "selected_place": {"status": "opened", "universe_id": "10754452512", "place_id": "111509469183927"}, "read_only": true}` (동일 스냅샷에서 `get_studio_state` 읽기 성공 확인).
+    - `get_open_place_status`: `status="opened"`, `studio_id="ee9dde6b-22b3-49aa-9838-315b53307a7b"`, `mode="Edit"`, Place `111509469183927`.
+    - `list_studio_tools`: 공식 Studio MCP 11개 도구 실제 스키마 확보 → `docs/MCP_TOOL_SCHEMAS.json`에 반영(`live_catalog_observed=true`, `live_catalog_run_id="52090513230"`).
+    - `list_roblox_studios` + `search_game_tree(path="Workspace", max_depth=1)` 읽기 전용 호출 성공(`CI_Only_Baseplate_Test.rbxlx`, `persistedToCloud=false`, `Workspace/Camera/Baseplate/Terrain` 실제 DataModel 반환).
+- 새로 관찰된 현상: 로컬 Baseplate(`1c82670d-...`)와 클라우드 Place(`ee9dde6b-...`) 두 Studio 창이 동시에 떠 있을 때 `StudioMCP.exe`의 `list_roblox_studios` 스냅샷이 간헐적으로 한쪽 인스턴스만 노출하거나 일시적으로 빈 목록을 반환해, 직후 다른 `studio_id` 호출이 `wrong or stale studio ID`로 실패하는 경우가 관찰됨(후속 안정화 후보: 지정 Place 오픈 성공 후 불필요한 로컬 Baseplate 창 정리 또는 스냅샷 재시도).
+- 남은 미검증 항목: ① 현재 살아 있는 Run `#52090513230` 세션에 대한 **ChatGPT `rstest` 라이브 호출(Level 9)**, ② 소유자 브라우저에서 실제 `/auth/viewer` 화면 표시·마우스/키보드 입력 및 CAPTCHA 발생 시 사용자 직접 인증 후 자동 재개(이번 실행은 Gmail 2FA로 자동 통과해 CAPTCHA 경로는 미발동; `vnc_smoke`로 브라우저 입력 검증 가능). 러너 `#52090513230`은 강제 종료하지 않고 계속 유지함.
+
 ## 2026-12-27 18:29 KST · Antigravity · Worker v13 배포, 7-job CI 및 라이브 무로그인 noVNC 스모크 통과
 
 - 기준은 [main 6f095d0](https://github.com/mok9900/roblox/commit/6f095d04c2afd7dc01983e12ba88e9e3fdd0b9f8)과 [Windows 8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e)다.
