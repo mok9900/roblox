@@ -2,6 +2,13 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2026-12-27 17:49 KST · ChatGPT · 실행 결과 자동 정리
+
+- [main 076ef01](https://github.com/mok9900/roblox/commit/076ef013c9fdf18890e67f386348b8370526d302)과 [Windows 4adde85](https://github.com/mok9900/roblox/commit/4adde857184939a9c18723d193225b1523bcb132)의 변경 목록과 11개 파일을 GitHub에서 다시 읽어 대조했다.
+- 기존 `roblox-mcp-ai-handoff.yml`이 과거 Studio 실행만 기록하던 문제를 수정했다. 두 브랜치의 주요 검사와 Studio 실행이 완료되면 GitHub 호스팅 Windows에서 [Issue #1](https://github.com/mok9900/roblox/issues/1)의 봇 댓글 하나를 갱신한다. 최근 실행 100건 중 대상별 최신 시도를 모아 최대 15건 표시한다. 원본 기록은 각 실행에 남는다.
+- 코드 체크아웃, 외부 액션, 인증 자료 접근 없이 GitHub 실행 정보만 읽는다. 작업자 댓글을 건드리지 않는다. 로컬에서 워크플로 구문, 실제 실행 정보 표본, 외부 브랜치 제외, 쓰기 대상 제한, 중복 방지와 페이지 처리를 확인했다.
+- 다음 검증은 GitHub의 실제 표 생성과 Windows 회귀 테스트 완료 후 동일 댓글 갱신이다.
+
 ## 2026-12-27 17:47 KST · ChatGPT · 공동 작업 기준 정리
 
 - 기준은 [main 7478916](https://github.com/mok9900/roblox/commit/74789162dd391304b3932179556beb9ce1a44b87)와 [Windows 5e097a8](https://github.com/mok9900/roblox/commit/5e097a804be93663f21fb2364f43bc969bca494c)다. 두 브랜치의 기록과 [Issue #1](https://github.com/mok9900/roblox/issues/1) 최신 댓글, Actions 실행 상태를 대조했다. 조회 시 실행·대기 중인 작업은 없었다.

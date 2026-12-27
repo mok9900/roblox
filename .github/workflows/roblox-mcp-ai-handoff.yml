@@ -1,55 +1,133 @@
 name: Roblox MCP - AI handoff status reporter
-
-# A separate GitHub-hosted post-run job preserves only safe run metadata.
-# Never fetches login logs, Roblox credentials, Gmail, Studio files, or
-# unredacted screenshots. It never triggers a new Studio authentication.
 on:
   workflow_run:
     workflows:
+      - Roblox MCP - HTTPS bridge regression (no account login)
+      - Roblox 2FA menu-selector unit tests
+      - RS development session - bounded rolling handoff
+      - RS status check (no Roblox login)
+      - RS development session
+      - Roblox MCP - private HTTPS relay (hosted Windows)
       - Roblox Studio MCP - GitHub-hosted Windows only
-    types:
-      - completed
+      - Roblox MCP - workers.dev OIDC security probe (no Roblox login)
+    branches: [main, feature/studio-openai-tunnel-assisted]
+    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/roblox-mcp-ai-handoff.yml
+      - docs/WORK_LOG.md
+      - docs/TASK_STATE.md
+  workflow_dispatch:
 
+# Rebuild a single rolling note from GitHub metadata on every run.
+# No checkout, caches, artifacts, job logs, event text or project credentials.
 permissions:
-  contents: read
+  actions: read
   issues: write
-
+concurrency:
+  group: roblox-ai-handoff-issue-1
+  cancel-in-progress: false
 jobs:
-  report-to-ai-handoff:
-    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
+  report:
+    if: >-
+      github.repository == 'mok9900/roblox' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: windows-2022
+    timeout-minutes: 4
     steps:
-      - name: Leave safe completion metadata on AI handoff issue #1
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const run = context.payload.workflow_run;
-            const allowed = new Set(['success', 'failure', 'cancelled', 'timed_out', 'neutral', 'skipped', 'action_required', 'startup_failure']);
-            const conclusion = allowed.has(run.conclusion) ? run.conclusion : 'unknown';
-            const id = Number(run.id);
-            if (!Number.isSafeInteger(id) || id <= 0) {
-              core.setFailed('Invalid workflow run ID');
-              return;
-            }
-            const url = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${id}`;
-            const body = [
-              '### Automated GitHub-hosted Studio MCP run checkpoint',
-              '',
-              `- Run: [#${id}](${url})`,
-              `- GitHub Actions conclusion: **${conclusion}**`,
-              `- Completed at: ${new Date().toISOString()}`,
-              '',
-              'This post records **workflow metadata only**. It does not prove an Assistant/MCP/Tunnel handshake.',
-              'Next AI must fetch this run\'s steps and redacted diagnostic markers, then update the handoff checklist.',
-              'Never infer success solely from a green workflow or from an unrelated cloud Roblox Studio Place.',
-              ''
-            ].join('\n');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: 1,
-              body
-            });
-            core.info(`AI handoff checkpoint posted for run ${id} (${conclusion})`);
+      - name: Refresh the shared run index in issue 1
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: '1'
+        run: |
+          from datetime import datetime, timedelta, timezone
+          import json, os, re, urllib.request
+
+          repo = 'mok9900/roblox'
+          root = 'https://github.com/' + repo
+          feature = 'feature/studio-openai-tunnel-assisted'
+          marker = '<!-- roblox-mcp-run-index-v1 -->'
+          kst = timezone(timedelta(hours=9))
+          watched = {
+              'test-roblox-auth-selector.yml': (feature, 'Windows 테스트'),
+              'roblox-https-mcp-test.yml': ('main', 'HTTPS 테스트'),
+              'roblox-workers-relay-dev.yml': ('main', 'Studio 개발 실행'),
+              'roblox-workers-relay-live.yml': ('main', 'HTTPS 세션'),
+              'roblox-studio-hosted-mcp.yml': ('main', '기존 Studio 실행'),
+              'roblox-workers-relay-test.yml': ('main', '릴레이 접근 검사'),
+          }
+          conclusions = {'success', 'failure', 'cancelled', 'timed_out', 'skipped',
+                         'neutral', 'action_required', 'startup_failure', 'stale'}
+
+          def api(path, method='GET', body=None):
+              request = urllib.request.Request(
+                  'https://api.github.com/repos/' + repo + '/' + path, method=method,
+                  headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                           'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json'},
+                  data=None if body is None else json.dumps({'body': body}).encode())
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  return json.load(response)
+
+          def row(run):
+              path = run.get('path', '')
+              if not path.startswith('.github/workflows/'):
+                  return
+              file = path[len('.github/workflows/'):]
+              if file not in watched:
+                  return
+              branch, label = watched[file]
+              if (run.get('head_repository') or {}).get('full_name') != repo or run.get('head_branch') != branch:
+                  return
+              if run.get('event') not in ('push', 'workflow_dispatch') or run.get('status') != 'completed':
+                  return
+              rid, attempt, sha = run.get('id'), run.get('run_attempt'), run.get('head_sha')
+              if not all(type(i) is int and i > 0 for i in (rid, attempt)) or not re.fullmatch('[0-9a-f]{40}', sha or ''):
+                  return
+              if file == 'roblox-workers-relay-dev.yml' and run.get('display_title') == 'RS status check (no Roblox login)':
+                  label = '상태 전송 전용'
+              result = run.get('conclusion')
+              if result not in conclusions:
+                  result = 'unknown'
+              when = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).astimezone(kst)
+              link = f'{root}/actions/runs/{rid}/attempts/{attempt}'
+              ref = 'main' if branch == 'main' else 'feature'
+              return when, rid, f'| {when:%Y-%m-%d %H:%M} | {label} | {ref} [`{sha[:8]}`]({root}/commit/{sha}) | [#{rid} · {attempt}차]({link}) | {result} |'
+
+          def render(runs):
+              rows = sorted(filter(None, map(row, runs)), reverse=True)
+              if not rows:
+                  raise RuntimeError('No eligible workflow records. Existing index preserved.')
+              return '\n'.join([
+                  marker, '### Roblox Studio MCP · 최근 실행', '',
+                  f'[현재 상태]({root}/blob/main/docs/TASK_STATE.md) · [릴레이 기록]({root}/blob/main/docs/WORK_LOG.md) · [Windows 기록]({root}/blob/{feature}/docs/WORK_LOG.md) · [전체 실행]({root}/actions)', '',
+                  '완료된 실행의 마지막 시도만 표시합니다. 로그인과 지정 플레이스 연결 여부는 현재 상태 문서에서 확인하세요.', '',
+                  '| 한국 시각 | 검사 | 브랜치와 커밋 | 실행과 시도 | 결과 |',
+                  '| --- | --- | --- | --- | --- |',
+                  *(r[2] for r in rows[:15])])
+
+          def sync(body):
+              page = 1
+              while True:
+                  comments = api(f'issues/1/comments?per_page=100&page={page}')
+                  for comment in comments:
+                      if (comment.get('user') or {}).get('login') != 'github-actions[bot]':
+                          continue
+                      previous = comment.get('body') or ''
+                      if previous.startswith(marker + '\n'):
+                          if previous != body:
+                              api('issues/comments/' + str(int(comment['id'])), 'PATCH', body)
+                          return
+                  if len(comments) < 100:
+                      break
+                  page += 1
+              api('issues/1/comments', 'POST', body)
+
+          if __name__ == '__main__':
+              body = render(api('actions/runs?per_page=100')['workflow_runs'])
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+                  print(body, file=summary)
+              sync(body)
