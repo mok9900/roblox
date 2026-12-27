@@ -136,6 +136,8 @@ if ($assetDiag -match 'ota_present=false' -and $assetDiag -match 'version_presen
     if ($LASTEXITCODE -ne 0) { throw 'ASSISTANT_RECHECK_ASSET_PROBE_FAILED' }
     Write-Host "ASSISTANT_BUNDLE_RECHECK_RESULT: $assetDiagAfter"
 }
+# This point is reached only after official verification of the isolated editor.
+python .\ci\assisted\editor_watch.py
 $mcpBatch = Join-Path $env:LOCALAPPDATA 'Roblox\mcp.bat'
 $mcpExe = Join-Path (Split-Path -Parent $env:STUDIO_EXE) 'StudioMCP.exe'
 Write-Host "MCP_RUNTIME_SAFE_DIAG: official_launcher_present=$(Test-Path -LiteralPath $mcpBatch), installed_binary_present=$(Test-Path -LiteralPath $mcpExe)"

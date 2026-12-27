@@ -10,6 +10,7 @@ import re
 import time
 import psutil
 from pywinauto import Desktop, mouse
+from editor_watch import observe
 
 ASSISTANT = re.compile(r"(?:ai\s+)?assistant|어시스턴트", re.I)
 MCP_MENU = re.compile(r"^(?:manage mcp servers|mcp 서버 관리|mcp 서버 관리하기)$", re.I)
@@ -295,6 +296,7 @@ def safe_diagnostics(stage):
     for pattern, key in keys:
         details[key] = sum(1 for c in cs if
                            re.fullmatch(pattern, safe_name(c), re.I))
+    observe(stage, blocked=stage != "assistant_opened", flags=[k for k, v in details.items() if v])
     print("MCP_SAFE_DIAG: stage=%s studio_windows=%d controls=%d counts=%s" %
           (stage, len(studio_windows()), len(cs),
            ",".join("%s:%d" % (k, v) for k, v in details.items())), flush=True)
@@ -343,20 +345,42 @@ def enable_toggle():
         raise SystemExit("STUDIO_MCP_TOGGLE_NOT_ACCESSIBLE")
     state = toggle_state(c)
     if state == 1:
+        observe("toggle_already_on")
         print("MCP_UI_TOGGLE_ALREADY_ENABLED", flush=True)
         return
+    if state != 0:
+        observe("toggle_unknown", blocked=True)
+        raise SystemExit("STUDIO_MCP_TOGGLE_STATE_UNKNOWN")
     try:
         c.click_input()
     except Exception:
+        observe("toggle_unverified", blocked=True)
         raise SystemExit("STUDIO_MCP_TOGGLE_CLICK_FAILED")
+    observe("toggle_clicked")
     time.sleep(3)
     new = toggle_state(c)
     print("MCP_UI_TOGGLE_ACTIVATED: observable=%s launcher=%s" %
           (new == 1, launcher_ready()), flush=True)
     if new != 1 and not launcher_ready():
+        observe("toggle_unverified", blocked=True)
         raise SystemExit("STUDIO_MCP_TOGGLE_NOT_VERIFIED")
 
 
+def wait_for_launcher():
+    # A slow launcher write is not a reason to press the switch twice.
+    if not launcher_ready():
+        observe("launcher_pending")
+        for _ in range(12):
+            time.sleep(1)
+            if launcher_ready():
+                break
+    if not launcher_ready():
+        observe("launcher_pending", blocked=True)
+        raise SystemExit("STUDIO_MCP_LAUNCHER_NOT_GENERATED")
+    observe("launcher_ready")
+
+
+observe("assistant_scan")
 print("MCP_SETUP: local editor required; locating official Assistant.", flush=True)
 # The default GitHub Windows desktop is 1024x768. A wider display alone
 # does not expand Studio's existing editor window, so maximize the unique
@@ -364,16 +388,27 @@ print("MCP_SETUP: local editor required; locating official Assistant.", flush=Tr
 editors = [w for w in studio_windows()
            if "ci_only_baseplate_test" in (w.window_text() or "").lower()]
 if len(editors) != 1:
+    observe("editor_uncertain", blocked=True)
     raise SystemExit("MCP_EDITOR_NOT_UNIQUE_FOR_FOREGROUND")
 from assistant_visual import focus_verified_editor
 from wgc_sendinput_probe import user32
 if not focus_verified_editor(editors[0], user32):
+    observe("editor_unchanged", blocked=True)
     raise SystemExit("MCP_EDITOR_FOREGROUND_NOT_READY")
 editor_rect = editors[0].rectangle()
 print("MCP_EDITOR_MAXIMIZED: width=%d height=%d" %
       (editor_rect.width(), editor_rect.height()), flush=True)
 if launcher_ready():
+    observe("launcher_ready")
     print("MCP_OFFICIAL_LAUNCHER_ALREADY_PRESENT", flush=True)
+    raise SystemExit(0)
+
+# If the authenticated editor already shows its MCP settings, do not
+# toggle the panel closed. Re-discover the switch before any action.
+if find_toggle() is not None:
+    observe("mcp_settings_open")
+    enable_toggle()
+    wait_for_launcher()
     raise SystemExit(0)
 
 # Official November 2026 Roblox Studio now exposes an MCP status button
@@ -384,6 +419,7 @@ if launcher_ready():
 from assistant_visual import try_mcp_status_settings
 status_settings_open = try_mcp_status_settings(editors[0])
 if status_settings_open:
+    observe("mcp_badge_open")
     print("MCP_DISCOVERY_MODE: verified_bottom_right_status_settings", flush=True)
     time.sleep(2)
     # A recent Studio build may open directly in MCP Servers or in another
@@ -424,8 +460,8 @@ if not status_settings_open:
                 safe_diagnostics("mcp_settings_missing")
                 raise SystemExit("MCP_SERVER_SETTINGS_NOT_ACCESSIBLE")
 
+observe("mcp_settings_open")
 print("MCP_SERVER_SETTINGS_OPENED: via_status=%s" % status_settings_open, flush=True)
 enable_toggle()
-if not launcher_ready():
-    raise SystemExit("STUDIO_MCP_LAUNCHER_NOT_GENERATED")
+wait_for_launcher()
 print("MCP_OFFICIAL_LAUNCHER_VERIFIED", flush=True)
