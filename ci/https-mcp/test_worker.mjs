@@ -365,3 +365,21 @@ test("concurrent Antigravity and ChatGPT requests serialize cleanly in FIFO orde
   assert.equal(r2.status,200);assert.equal(r2.value.result.content[0].text,"ok-1");
   assert.equal(r3.status,200);assert.equal(r3.value.result.content[0].text,"ok-2");
 });
+
+test("abandoned read-only session can be superseded by a fresh runner after 120s silence, never an active or edit session",()=>{
+  const {b,reg,at}=devScenario();
+  const nextSid="22345678-1234-4234-9234-123456789012";
+  at(60000);
+  assert.equal(b.register("200:1",{...reg,session_id:nextSid}).status,409);
+  at(121000);
+  assert.equal(b.register("200:1",{...reg,session_id:nextSid,session_end:7321000,deadline:3721000}).status,200);
+  assert.equal(b.poll("100:1",{session_id:sid}).status,410);
+  assert.equal(b.poll("200:1",{session_id:nextSid}).value.role,"active");
+  // Mutable edit session cannot be superseded early even after silence.
+  let t2=1000;
+  const eb=new DevelopmentBroker({now:()=>t2});
+  const editReg={...reg,allow_edits:true,catalog:[...cat,{name:"multi_edit",inputSchema:{type:"object"}}]};
+  assert.equal(eb.register("300:1",editReg).status,200);
+  t2=200000;
+  assert.equal(eb.register("400:1",{...reg,session_id:nextSid,session_end:7400000,deadline:3800000}).status,409);
+});

@@ -1,6 +1,6 @@
 // Staged bounded development relay. Requires authenticated runner identity
 // from the existing Worker; no public path to this class.
-const MAX_SESSION=24*60*60*1000, OVERLAP=30*60*1000, FRESH=20000, MAX_QUEUE=12;
+const MAX_SESSION=24*60*60*1000, OVERLAP=30*60*1000, FRESH=20000, MAX_QUEUE=12, ABANDONED=120000;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RUN=/^\d+:\d+$/;
 const READ=new Set(["open_studio_place","get_open_place_status","list_roblox_studios","get_studio_state","search_game_tree","inspect_instance","script_search","script_read","script_grep","get_console_output","screen_capture","list_skills","skill"]);
@@ -118,7 +118,14 @@ export class DevelopmentBroker {
   register(id,b){
     this.clean();const now=this.now();
     if(!RUN.test(id)||!isObject(b)||!UUID.test(b.session_id)||!Number.isSafeInteger(b.session_end)||b.session_end<=now||b.session_end>now+MAX_SESSION||!Number.isSafeInteger(b.deadline)||b.deadline<=now||b.deadline>b.session_end||typeof b.allow_edits!=="boolean"||!verifiedDevelopmentProof(b.proof,b.allow_edits)||!validCatalog(b.catalog,b.allow_edits))return error("Invalid registration",400);
-    if(this.session&&(this.session.id!==b.session_id||this.session.end!==b.session_end||this.session.edits!==b.allow_edits))return error("Another bounded session is active");
+    if(this.session&&(this.session.id!==b.session_id||this.session.end!==b.session_end||this.session.edits!==b.allow_edits)){
+      const silent=r=>!r||now-r.at>=ABANDONED;
+      if(!this.session.edits&&!this.blocked&&!this.pending&&!this.queue.length&&silent(this.active)&&silent(this.standby)&&!this.used.has(id)){
+        this.session=null;this.active=null;this.standby=null;this.used.clear();this.generation++;
+      }else{
+        return error("Another bounded session is active");
+      }
+    }
     if(!this.session){
       this.session={id:b.session_id,end:b.session_end,edits:b.allow_edits};
     }
