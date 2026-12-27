@@ -13,11 +13,11 @@ concurrency:
 jobs:
   launch:
     if: >-
-      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: verify deployed cloud-only selected Place session registration'
+      github.repository == 'mok9900/roblox' && github.event.head_commit.message == 'ci: launch single-machine read-only MCP with selected Place verification'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Dispatch one read-only one-hour development smoke session
+      - name: Dispatch one read-only maximum-duration development smoke session
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -29,5 +29,5 @@ jobs:
             echo "RS_V2_SMOKE_ALREADY_ACTIVE"
             exit 0
           fi
-          printf '%s' '{"ref":"main","inputs":{"windows_runner":"windows-2022","dev_hours":"1","dev_allow_local_edits":"false","dev_session_id":"","dev_session_end":"","dev_hop":"0","dev_smoke_universe":"10754452512","dev_smoke_place":"111509469183927"}}' | gh api --method POST "$endpoint/dispatches" --input -
+          printf '%s' '{"ref":"main","inputs":{"windows_runner":"windows-2022","dev_hours":"0","device_approval_wait_seconds":"300","dev_allow_local_edits":"false","dev_session_id":"","dev_session_end":"","dev_hop":"0","dev_smoke_universe":"10754452512","dev_smoke_place":"111509469183927"}}' | gh api --method POST "$endpoint/dispatches" --input -
           echo "RS_V2_SMOKE_DISPATCH_ACCEPTED"
