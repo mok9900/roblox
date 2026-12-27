@@ -475,15 +475,22 @@ def await_studio(deadline):
             print("STUDIO_LOGIN_UI_VERIFIED: signed-in Studio-process menu detected.", flush=True)
             return "verified"
         now = time.monotonic()
-        if not handoff_clicked and now >= handoff_next_try and now + 8 < deadline:
+        if not opaque_streak and not handoff_clicked and now >= handoff_next_try and now + 8 < deadline:
             # The official browser may render its handoff asynchronously.
             # Recheck a handful of times; never click a generic or ambiguous
             # target, and never repeat a successful handoff click.
             handoff_clicked = try_browser_studio_handoff()
             handoff_next_try = now + 9
+        # On slow hosted desktops an individual UIA scan can take 15 s.
+        # Reuse it for diagnostics only within this pass. The next editor
+        # check must still observe a fresh Studio and challenge tree.
+        edge_cs = None
         if now - started >= 35:
             edge_cs = challenge_controls()
-            if opaque_studio_ready(cs, edge_cs):
+            eligible = opaque_studio_ready(cs, edge_cs)
+            print("STUDIO_EDITOR_PROBE_CANDIDATE: eligible=%s elapsed_s=%d" %
+                  (eligible, int(time.monotonic() - started)), flush=True)
+            if eligible:
                 opaque_streak += 1
                 if opaque_streak >= 2:
                     print("STUDIO_LOGIN_OPAQUE_UI_SETTLED: verifying authenticated editor via EditFile.", flush=True)
@@ -498,7 +505,7 @@ def await_studio(deadline):
             print("STUDIO_AUTH_SAFE_POLL: studio_controls=%d nav_count=%d auth_edits=%d challenge_ui=%s handoff_clicked=%s" %
                   (len(cs), len(nav), auth, challenge, handoff_clicked), flush=True)
             print(safe_poll_detail(cs), flush=True)
-            edge_diag = challenge_controls()
+            edge_diag = edge_cs if edge_cs is not None else challenge_controls()
             if edge_diag:
                 print(safe_poll_detail(edge_diag).replace("STUDIO_AUTH_SAFE_DETAIL:", "STUDIO_AUTH_CHALLENGE_SAFE_DETAIL:", 1), flush=True)
             last_diag = now
@@ -983,7 +990,7 @@ if page and find_code_edit(page):
     code = wait_for_code(timeout=540)
     enter_code(code)
     code = ""
-    outcome = await_studio(time.monotonic() + 75)
+    outcome = await_studio(time.monotonic() + 180)
     if outcome == "opaque":
         print("EMAIL_DEFAULT_METHOD_OPAQUE_STUDIO_UI: deferring proof to isolated EditFile.", flush=True)
         sys.exit(12)
@@ -1152,7 +1159,7 @@ print("OTP_RELAY_READY: awaiting per-run RSA-encrypted Gmail verification code."
 code = wait_for_code(timeout=540)
 enter_code(code)
 code = ""
-outcome = await_studio(time.monotonic() + 90)
+outcome = await_studio(time.monotonic() + 180)
 if outcome == "opaque":
     print("EMAIL_2FA_OPAQUE_STUDIO_UI: deferring signed-in proof to isolated EditFile.", flush=True)
     sys.exit(12)

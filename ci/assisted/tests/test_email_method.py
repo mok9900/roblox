@@ -10,7 +10,7 @@ import unittest
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "login-ui.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 selectors = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu", "success", "safe_poll_detail", "opaque_studio_ready")]
+             and n.name in ("find_email_method", "select_challenge_host", "safe_choice_diagnostics", "in_browser_content", "find_code_edit", "distinct_visible_edits", "verified_edge_origin", "find_email_send_confirmation", "find_browser_handoff", "find_protocol_consent", "find_auth_alternatives", "prefer_auth_alternatives", "native_visible_method_menu", "success", "safe_poll_detail", "opaque_studio_ready", "await_studio")]
 constants = [n for n in tree.body if isinstance(n, ast.Assign)
              and any(isinstance(t, ast.Name) and t.id in ("NAV", "START_PAGE_NAV", "UNAUTH_PROMPT", "CHALLENGE", "EXPIRED", "SAFE_POLL_TYPES", "SAFE_POLL_UI_HINTS") for t in n.targets)]
 
@@ -480,6 +480,46 @@ class BrowserGeometryTest(unittest.TestCase):
     def test_outside_window_excluded(self):
         self.assertFalse(in_browser_content(Rect(1170,300,1300,350),
                                             Rect(0,0,1024,768)))
+
+
+class SlowEditorObservationTests(unittest.TestCase):
+    def observe(self, interrupt=False):
+        from unittest.mock import patch
+        class Clock:
+            seconds = 1_000
+            def monotonic(self):
+                return self.seconds
+            def sleep(self, delay):
+                self.seconds += delay
+
+        clock = Clock()
+        scans = []
+        def studio():
+            clock.sleep(16)
+            return [Control("Group") for _ in range(40)]
+        def challenge():
+            scans.append(clock.seconds)
+            clock.sleep(14)
+            if interrupt and len(scans) >= 3:
+                return [Control("Edit", "Verification Code")]
+            return []
+        def handoff():
+            clock.sleep(4)
+            return False
+        with patch.dict(scope, time=clock, studio_only_controls=studio,
+                        challenge_controls=challenge, try_browser_studio_handoff=handoff):
+            with contextlib.redirect_stdout(io.StringIO()):
+                outcome = scope["await_studio"](clock.monotonic() + 180)
+        return outcome, scans
+
+    def test_slow_ui_reviews_two_independent_clean_samples_before_editor_probe(self):
+        outcome, scans = self.observe()
+        self.assertEqual(outcome, "opaque")
+        self.assertEqual(len(scans), 3)
+
+    def test_returning_verification_form_blocks_editor_probe(self):
+        outcome, _ = self.observe(interrupt=True)
+        self.assertEqual(outcome, "")
 
 
 class StudioPostLoginVerificationTest(unittest.TestCase):
