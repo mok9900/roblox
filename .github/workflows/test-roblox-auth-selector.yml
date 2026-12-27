@@ -11,6 +11,11 @@ on:
       - ci/assisted/login-ui.py
       - ci/assisted/auth_challenge.py
       - ci/assisted/tests/test_auth_challenge.py
+      - ci/assisted/rfb_des.py
+      - ci/assisted/vnc_session.py
+      - ci/assisted/install-vnc.ps1
+      - ci/assisted/tests/test_vnc_session.py
+      - ci/assisted/tests/test-vnc-loopback.ps1
       - ci/assisted/native-studio-login.py
       - ci/assisted/visual-browser-login.py
       - ci/assisted/visual_twofactor.py
@@ -56,7 +61,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile Python GUI login selector
-        run: python -m py_compile ci/assisted/editor_watch.py ci/assisted/login-ui.py ci/assisted/auth_challenge.py ci/assisted/native-studio-login.py ci/assisted/visual-browser-login.py ci/assisted/probe-editor-cli.py ci/assisted/activate-mcp-ui.py ci/assisted/assistant_visual.py ci/assisted/probe-assistant-assets.py ci/assisted/enable-official-mcp-preference.py ci/assisted/gmail_otp.py ci/assisted/otp_relay.py
+        run: python -m py_compile ci/assisted/editor_watch.py ci/assisted/login-ui.py ci/assisted/auth_challenge.py ci/assisted/rfb_des.py ci/assisted/vnc_session.py ci/assisted/native-studio-login.py ci/assisted/visual-browser-login.py ci/assisted/probe-editor-cli.py ci/assisted/activate-mcp-ui.py ci/assisted/assistant_visual.py ci/assisted/probe-assistant-assets.py ci/assisted/enable-official-mcp-preference.py ci/assisted/gmail_otp.py ci/assisted/otp_relay.py
       - name: Test email and guarded DXGI/WGC OCR-to-SendInput targeting
         run: python -m unittest discover -s ci/assisted/tests -p 'test_*.py' -v
 
@@ -70,7 +75,7 @@ jobs:
         run: |
           $tokens = $null
           $parseErrors = $null
-          $paths = @('.\\ci\\assisted\\session.ps1', '.\\ci\\assisted\\configure-edge.ps1', '.\\ci\\assisted\\configure-hosted-display.ps1', '.\\ci\\assisted\\check-studio-auth-protocol.ps1')
+          $paths = @('.\\ci\\assisted\\session.ps1', '.\\ci\\assisted\\configure-edge.ps1', '.\\ci\\assisted\\configure-hosted-display.ps1', '.\\ci\\assisted\\check-studio-auth-protocol.ps1', '.\\ci\\assisted\\install-vnc.ps1', '.\\ci\\assisted\\tests\\test-vnc-loopback.ps1')
           foreach ($path in $paths) {
             $resolved = (Resolve-Path $path).Path
             [System.Management.Automation.Language.Parser]::ParseFile($resolved, [ref]$tokens, [ref]$parseErrors) | Out-Null
@@ -144,3 +149,21 @@ jobs:
       - name: Check same-job launch, reuse and browser restart
         shell: pwsh
         run: ./ci/assisted/tests/test-edge-profile.ps1
+
+  vnc-loopback-smoke:
+    name: Windows loopback-only TightVNC RFB auth & cleanup smoke (no credentials)
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install psutil for VNC teardown check
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check --quiet 'psutil>=6.1,<8'
+      - name: Verify TightVNC MSI hash, signature, loopback RFB 3.8 auth and cleanup
+        shell: pwsh
+        run: ./ci/assisted/tests/test-vnc-loopback.ps1

@@ -16,6 +16,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Unable to install safe Windows GUI automation 
 Write-Host 'AUTH_VISUAL_RUNTIME: installing optional offline OCR before login.'
 python -m pip install --disable-pip-version-check --quiet 'rapidocr==3.10.0' 'onnxruntime>=1.18,<2'
 if ($LASTEXITCODE -ne 0) { Write-Host 'AUTH_VISUAL_RUNTIME_UNAVAILABLE: continuing with strict UIA only.' }
+if ($env:ROBLOX_INTERACTIVE_AUTH_ENABLED -eq '1') {
+    Write-Host 'INTERACTIVE_AUTH_PREP: preparing verified loopback-only TightVNC and WebSocket bridge.'
+    python -m pip install --disable-pip-version-check --quiet 'websockets>=13,<16'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'INTERACTIVE_AUTH_WEBSOCKETS_UNAVAILABLE: continuing without noVNC fallback.'
+        $env:ROBLOX_INTERACTIVE_AUTH_ENABLED = '0'
+    } elseif (-not $env:VNC_SERVER_EXE -or -not (Test-Path -LiteralPath $env:VNC_SERVER_EXE -PathType Leaf)) {
+        try {
+            ./ci/assisted/install-vnc.ps1
+        } catch {
+            Write-Host 'INTERACTIVE_AUTH_VNC_INSTALL_UNAVAILABLE: continuing without noVNC fallback.'
+            $env:ROBLOX_INTERACTIVE_AUTH_ENABLED = '0'
+        }
+    }
+}
+try {
 Write-Host 'Priming Microsoft Edge renderer accessibility BEFORE activating Studio.'
 ./ci/assisted/prime-edge.ps1
 $active = @(Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue)
@@ -73,8 +89,13 @@ if ($reused) {
             $reused = $true
             Write-Host 'EDGE_SESSION_RETURNED_TO_STUDIO'
         } elseif ($browserExit -ne 0) {
-            if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($browserExit, 1), 255)) }
-            throw 'Visual Roblox browser sign-in failed closed; no blind credentials retry.'
+            if ($env:ROBLOX_INTERACTIVE_AUTH_ENABLED -eq '1' -and $env:RS_RECHECK -ne '1') {
+                Write-Host 'BROWSER_LOGIN_FORM_FALLBACK_TO_INTERACTIVE_AUTH: handing off to owner noVNC viewer.'
+                $env:ROBLOX_INTERACTIVE_AUTH_ONLY = '1'
+            } else {
+                if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($browserExit, 1), 255)) }
+                throw 'Visual Roblox browser sign-in failed closed; no blind credentials retry.'
+            }
         }
     } elseif ($nativeResult -ne 0) {
         if (Test-Path 'ci/https-mcp/status_reporter.py') { python ci/https-mcp/status_reporter.py --stage blocked --classification UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP --user-action inspect_safe_ui_diagnostics --exit-code ([Math]::Min([Math]::Max($nativeResult, 1), 255)) }
@@ -268,3 +289,8 @@ Write-Host 'TUNNEL_STDIO_FAIL_FAST_ENABLED: unexpected child failure ends the tu
 Write-Host 'TUNNEL_STARTING: OpenAI Secure MCP Tunnel is connecting.'
 & $env:TUNNEL_EXE run --profile $profileName
 if ($LASTEXITCODE -ne 0) { throw 'OpenAI tunnel-client exited unsuccessfully.' }
+} finally {
+    if (Test-Path 'ci/assisted/vnc_session.py') {
+        try { python .\ci\assisted\vnc_session.py --cleanup } catch {}
+    }
+}

@@ -967,9 +967,147 @@ def submit_primary_login():
 
 
 print("Studio GUI: beginning official Roblox sign-in.", flush=True)
+def interactive_auth_enabled():
+    if os.environ.get("ROBLOX_INTERACTIVE_AUTH_ENABLED") != "1":
+        return False
+    if not os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"):
+        return False
+    exe = os.environ.get("VNC_SERVER_EXE", "")
+    return bool(exe and os.path.isfile(exe))
+
+
+def interactive_auth_timeout_seconds():
+    raw = os.environ.get("ROBLOX_INTERACTIVE_AUTH_TIMEOUT_SECONDS", "600")
+    try:
+        val = int(raw)
+    except ValueError:
+        val = 600
+    return max(120, min(900, val))
+
+
+def _focus_challenge_once():
+    try:
+        _, host_win = challenge_host_window()
+        if host_win is not None:
+            host_win.set_focus()
+    except Exception:
+        pass
+
+
+def wait_for_interactive_auth(info):
+    """Open temporary Cloudflare-Access-gated noVNC for direct owner auth, then auto-revoke and resume."""
+    from vnc_session import VncAuthSession
+
+    timeout_sec = interactive_auth_timeout_seconds()
+    kind = info.get("kind", "USER_INTERACTIVE_AUTH_REQUIRED")
+    signals = list(info.get("signals") or [])
+    _focus_challenge_once()
+    initial_studio_count = len(studio_only_controls())
+
+    with VncAuthSession(
+        classification=kind,
+        ttl_seconds=timeout_sec,
+        reason="interactive_auth",
+        smoke=False,
+    ) as vnc:
+        _beacon(
+            "awaiting_user_auth",
+            classification=kind,
+            user_action="complete_interactive_auth_via_viewer",
+            wait_seconds=timeout_sec,
+            signals=signals,
+        )
+        print(
+            "INTERACTIVE_AUTH_VIEWER_OPEN: classification=%s ttl_seconds=%d" % (kind, timeout_sec),
+            flush=True,
+        )
+        deadline = time.monotonic() + timeout_sec
+        started = time.monotonic()
+        last_update = 0.0
+        opaque_streak = 0
+        handoff_clicked = False
+
+        while time.monotonic() < deadline:
+            if vnc.owner_closed_event.is_set():
+                vnc.close(auth_completed=False, automation_resumed=False, reason="owner_closed")
+                print("INTERACTIVE_AUTH_OWNER_CLOSED", flush=True)
+                return "owner_closed"
+
+            manual_resume = vnc.resume_event.is_set()
+            if manual_resume:
+                vnc.resume_event.clear()
+
+            studio_cs = studio_only_controls()
+            if success(studio_cs):
+                vnc.close(auth_completed=True, automation_resumed=True, reason="studio_verified")
+                print("INTERACTIVE_AUTH_SUCCEEDED_STUDIO_VERIFIED", flush=True)
+                return "verified"
+
+            page = challenge_controls()
+            code_edits = find_code_edit(page)
+            if code_edits:
+                recheck = classify_challenge(
+                    page,
+                    has_code_edit=True,
+                    has_email_method=find_email_method(page) is not None,
+                    has_more_options=find_auth_alternatives(page) is not None,
+                )
+                if recheck["kind"] == "EMAIL_OTP_FORM":
+                    vnc.close(auth_completed=True, automation_resumed=True, reason="email_2fa_ready")
+                    print("INTERACTIVE_AUTH_ADVANCED_TO_EMAIL_2FA", flush=True)
+                    return "email_code_ready"
+
+            if not handoff_clicked and (manual_resume or vnc.viewer_ever_connected.is_set()):
+                handoff_clicked = try_browser_studio_handoff()
+
+            if opaque_studio_ready(studio_cs, page):
+                if manual_resume or (
+                    (vnc.viewer_ever_connected.is_set() or len(studio_cs) > initial_studio_count)
+                    and time.monotonic() - started >= 15
+                ):
+                    opaque_streak += 1
+                    if manual_resume or opaque_streak >= 2:
+                        vnc.close(auth_completed=True, automation_resumed=True, reason="opaque_studio_resume")
+                        print("INTERACTIVE_AUTH_OPAQUE_STUDIO_RESUMING_VIA_EDITFILE", flush=True)
+                        return "opaque"
+            else:
+                opaque_streak = 0
+
+            now = time.monotonic()
+            if now - last_update >= 15:
+                vnc.update(
+                    state="user_connected" if vnc.viewer_ever_connected.is_set() else "awaiting_user_auth",
+                    classification=kind,
+                )
+                print(
+                    "INTERACTIVE_AUTH_WAITING: classification=%s remaining_seconds=%d viewer_connected=%s"
+                    % (kind, max(0, int(deadline - now)), str(vnc.viewer_ever_connected.is_set()).lower()),
+                    flush=True,
+                )
+                last_update = now
+
+            vnc.resume_event.wait(timeout=4.0)
+
+        vnc.close(auth_completed=False, automation_resumed=False, reason="timeout")
+        print("INTERACTIVE_AUTH_TIMED_OUT: classification=%s" % kind, flush=True)
+        return "timeout"
+
+
 if success(studio_only_controls()):
     print("STUDIO_LOGIN_PREEXISTING: edit window already authenticated.", flush=True)
     sys.exit(0)
+if os.environ.get("ROBLOX_INTERACTIVE_AUTH_ONLY") == "1" and interactive_auth_enabled():
+    USER = ""
+    PASSWORD = ""
+    outcome = wait_for_interactive_auth({"kind": "USER_INTERACTIVE_AUTH_REQUIRED", "signals": ["login_ui_fallback"]})
+    if outcome == "verified":
+        sys.exit(0)
+    if outcome == "opaque":
+        sys.exit(12)
+    if outcome != "email_code_ready":
+        _beacon("blocked", classification="USER_INTERACTIVE_AUTH_REQUIRED", user_action="inspect_safe_ui_diagnostics", exit_code=EXIT_UI_UNRECOGNIZED)
+        sys.exit(EXIT_UI_UNRECOGNIZED)
+    os.environ["ROBLOX_PRIMARY_SUBMITTED"] = "1"
 submitted = os.environ.get("ROBLOX_PRIMARY_SUBMITTED") == "1"
 if submitted:
     print("ROBLOX_PRIMARY_LOGIN_ALREADY_SUBMITTED: verified %s login GUI stage completed." % os.environ.get("ROBLOX_LOGIN_MODE","unknown"),flush=True)
@@ -1035,21 +1173,50 @@ if not email_selected:
             )
     print(format_classification_log(info), flush=True)
 
-    # Hard fail-closed on confirmed CAPTCHA, rate limit, login error, or
-    # unsupported methods (never bypass, never retry blindly).
-    if info["kind"] == "CAPTCHA_CHALLENGE_CONFIRMED":
-        _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_CAPTCHA_CONFIRMED, signals=info["signals"])
-        print("AUTH_BLOCKED_CAPTCHA_CONFIRMED: official anti-bot challenge detected; stopping without bypass.", flush=True)
-        sys.exit(EXIT_CAPTCHA_CONFIRMED)
+    # Rate limit / lockout always fails closed without retrying.
     if info["kind"] == "RATE_LIMIT_OR_LOCKOUT":
         _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_RATE_LIMIT, signals=info["signals"])
         print("AUTH_BLOCKED_RATE_LIMIT_OR_LOCKOUT: Roblox rate limit or lockout active; cooldown required.", flush=True)
         sys.exit(EXIT_RATE_LIMIT)
-    if info["kind"] == "CREDENTIAL_OR_LOGIN_ERROR":
+
+    # When owner-authenticated temporary noVNC is enabled, hand off any
+    # human-solvable challenge (CAPTCHA, iframe, device/passkey/OTP, login UI)
+    # directly to the owner without solving/bypassing anything automatically.
+    if interactive_auth_enabled() and info["kind"] in (
+        "CAPTCHA_CHALLENGE_CONFIRMED",
+        "EMBEDDED_CHALLENGE_IFRAME_UNCLASSIFIED",
+        "DEVICE_APPROVAL_REQUIRED",
+        "PASSKEY_OR_SECURITY_KEY_REQUIRED",
+        "AUTHENTICATOR_APP_REQUIRED",
+        "BACKUP_CODE_OR_SMS_REQUIRED",
+        "QUICK_LOGIN_AVAILABLE",
+        "CREDENTIAL_OR_LOGIN_ERROR",
+        "UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP",
+    ):
+        outcome = wait_for_interactive_auth(info)
+        if outcome == "verified":
+            sys.exit(0)
+        if outcome == "opaque":
+            sys.exit(12)
+        if outcome == "email_code_ready":
+            email_selected = True
+        else:
+            exit_code = info["exit_code"] if info["exit_code"] else EXIT_UI_UNRECOGNIZED
+            _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=exit_code, signals=info["signals"])
+            print("AUTH_BLOCKED_AFTER_INTERACTIVE_AUTH: kind=%s outcome=%s exit_code=%d" % (info["kind"], outcome, exit_code), flush=True)
+            sys.exit(exit_code)
+
+    # Fallback when interactive viewer is disabled: fail closed on CAPTCHA,
+    # login error, or unsupported methods, and wait only on device approval.
+    if not email_selected and info["kind"] == "CAPTCHA_CHALLENGE_CONFIRMED":
+        _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_CAPTCHA_CONFIRMED, signals=info["signals"])
+        print("AUTH_BLOCKED_CAPTCHA_CONFIRMED: official anti-bot challenge detected; stopping without bypass.", flush=True)
+        sys.exit(EXIT_CAPTCHA_CONFIRMED)
+    if not email_selected and info["kind"] == "CREDENTIAL_OR_LOGIN_ERROR":
         _beacon("blocked", classification=info["kind"], user_action=info["user_action"], exit_code=EXIT_LOGIN_ERROR, signals=info["signals"])
         print("AUTH_BLOCKED_LOGIN_ERROR: Roblox rejected login or reported an error.", flush=True)
         sys.exit(EXIT_LOGIN_ERROR)
-    if info["kind"] in (
+    if not email_selected and info["kind"] in (
         "PASSKEY_OR_SECURITY_KEY_REQUIRED",
         "AUTHENTICATOR_APP_REQUIRED",
         "BACKUP_CODE_OR_SMS_REQUIRED",
@@ -1059,11 +1226,11 @@ if not email_selected:
         print("AUTH_BLOCKED_UNSUPPORTED_METHOD: kind=%s requires owner configuration or alternate official flow." % info["kind"], flush=True)
         sys.exit(EXIT_UNSUPPORTED_METHOD)
 
-    wait_sec = device_approval_wait_seconds() if info["kind"] == "DEVICE_APPROVAL_REQUIRED" else 35
-    if info["kind"] == "DEVICE_APPROVAL_REQUIRED":
+    wait_sec = 0 if email_selected else (device_approval_wait_seconds() if info["kind"] == "DEVICE_APPROVAL_REQUIRED" else 35)
+    if not email_selected and info["kind"] == "DEVICE_APPROVAL_REQUIRED":
         _beacon("awaiting_device_approval", classification=info["kind"], user_action=info["user_action"], wait_seconds=wait_sec, signals=info["signals"])
         print("AUTH_USER_ACTION_REQUIRED: kind=DEVICE_APPROVAL_REQUIRED wait_seconds=%d" % wait_sec, flush=True)
-    else:
+    elif not email_selected:
         print("EMAIL_2FA_NOT_OFFERED_BY_CURRENT_CHALLENGE: bounded observation for delayed email method or approval (%ds)." % wait_sec, flush=True)
 
     initial_studio_count = len(studio_only_controls())
@@ -1071,7 +1238,7 @@ if not email_selected:
     last_notice = 0
     opaque_streak = 0
     handoff_clicked = False
-    while time.monotonic() < deadline:
+    while not email_selected and time.monotonic() < deadline:
         studio_cs = studio_only_controls()
         if success(studio_cs):
             print("APP_APPROVAL_SUCCEEDED_RESUMING_SESSION.", flush=True)
