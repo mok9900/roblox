@@ -2,6 +2,17 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2026-12-27 18:29 KST · Antigravity · Worker v13 배포, 7-job CI 및 라이브 무로그인 noVNC 스모크 통과
+
+- 기준은 [main 6f095d0](https://github.com/mok9900/roblox/commit/6f095d04c2afd7dc01983e12ba88e9e3fdd0b9f8)과 [Windows 8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e)다.
+- Cloudflare Worker `roblox-mcp` **v13**(`e0309e14-208a-4b88-99cc-c39cd4f8dc17`, 배포 `d91c9480-9e8c-4fdb-810b-3e7d5dcec472`, 5개 ES 모듈 SHA-256 일치 확인) 배포 완료. 기존 4개 바인딩 보존 + 전용 `/auth` Access 앱(`Roblox MCP Direct Auth Viewer`)용 `CF_ACCESS_AUTH_AUD` 추가. 롤백 대상은 v11(`7888800e-c3e2-48c6-8c49-c78ba758c5d7`).
+- 보안 게이트 실검증: 비인증 `GET /auth/viewer` → Cloudflare Access `302` 리다이렉트 차단, 비인증 `POST /runner-vnc/open` → `401 Unauthorized`, `novnc-rfb.min.js` GitHub Raw/Pages 양쪽 SHA-256 `682acb49...` 일치 확인(`.gitattributes`로 Windows LF 보존 수정).
+- 클라우드 CI 통과:
+  - [Windows 7-job CI #52086936668](https://github.com/mok9900/roblox/actions/runs/52086936668) (`feature@8ba4e04`): 7/7 통과 (신규 `vnc-loopback-smoke` Job `161056454316`에서 TightVNC 2.8.85 SHA-256·서명·로컬 RFB 3.8 인증·정리 5초 내 검증).
+  - [HTTPS 회귀 #52087902755](https://github.com/mok9900/roblox/actions/runs/52087902755) (`main@6f095d0`): Python 55/55 + Node 28/28 통과.
+  - [라이브 무로그인 RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132) (Job `161059436447`): `1920x1080` 확장 → `VNC_SERVER_READY` → `VNC_LOOPBACK_RFB_VERIFIED` → `VNC_LOCAL_SERVER_VERIFIED(loopback_only=true, vnc_auth=true)` → `VNC_RELAY_SESSION_OPENED` → `VNC_RELAY_WS_CONNECTED` → 60초 정상 유지 → `VNC_SESSION_CLEANED_UP` + `VNC_FORCE_CLEANUP_COMPLETE`, 공개 로그 토큰 유출 `False` 확인.
+- 미확인 항목 및 다음 행동: Antigravity `roblox-studio-relay` 24시간 OAuth 재인증 후 ① `get_auth_viewer` 실호출 및 브라우저 noVNC 화면/입력 검증, ② 실전 `roblox-workers-relay-dev.yml`(`dev_hours=0`, 지정 Place `10754452512`/`111509469183927`) 실행 → 필요 시 사용자 noVNC 직접 인증 → 자동화 재개 → Antigravity 및 ChatGPT `rstest` 공식 Studio MCP 실호출 검증.
+
 ## 2026-12-27 18:18 KST · Antigravity · Cloudflare Access + noVNC 사용자 직접 인증 릴레이 구현
 
 - 기준은 [main 2bce667](https://github.com/mok9900/roblox/commit/2bce667a8cd350fc82a2fe39b34855f176d438e6)과 [Windows 4adde85](https://github.com/mok9900/roblox/commit/4adde857184939a9c18723d193225b1523bcb132)다.

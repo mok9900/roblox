@@ -1,6 +1,6 @@
 # Roblox Studio MCP 진행 상황
 
-**2026-12-27 18:18 KST · noVNC 직접 인증 구현 완료(로컬 테스트 통과) · 클라우드 CI·Worker 배포·실전 검증 진행 중**
+**2026-12-27 18:29 KST · Worker v13 배포 + 7-job CI + 라이브 무로그인 noVNC 스모크 통과 · 사용자 OAuth 재인증 및 실전 인증/Studio MCP 검증 대기**
 
 [진행 이력 #1](https://github.com/mok9900/roblox/issues/1) · [Actions](https://github.com/mok9900/roblox/actions) · [릴레이 작업 기록](WORK_LOG.md) · [Windows 작업 기록](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [안티그래비티 지시문](ANTIGRAVITY_PROMPT.md)
 
@@ -10,9 +10,10 @@
 | --- | --- | --- |
 | 실제 로그인 | 1차는 인증 후 Studio 상태 확인 시간이 만료됐다. 2차는 `CAPTCHA_CHALLENGE_CONFIRMED` 코드 31로 12단계에서 중단됐다. 13단계 서비스는 시작되지 않았다. | [1차](https://github.com/mok9900/roblox/actions/runs/52063587979/attempts/1) · [2차 작업](https://github.com/mok9900/roblox/actions/runs/52063587979/job/160984262357) |
 | 상태 전송 | Worker v11에 사전 점검과 종료가 전달됐다. 이 실행에서 Studio 작업은 건너뛰었다. `source=ci_status`, `verified=false`였다. | [상태 전용 실행](https://github.com/mok9900/roblox/actions/runs/52066389148) |
-| HTTPS 릴레이 | `2bce667` 기반 noVNC DO 릴레이(`vnc-v1`)·전용 Cloudflare Access `/auth` 앱·공식 `@novnc/novnc@1.7.0` 번들 구현; 로컬 Python 55/55, Node 27/27 통과 | 클라우드 CI 및 Worker v13 배포 예정 |
-| Windows 준비 | `4adde85` 기반 TightVNC 2.8.85(`LoopbackOnly=1`·SHA-256·서명 검증), RFB 3.8 DES/WSS 브리지, `login-ui.py` 직접 인증 후 자동 재개 및 `finally` 정리 구현 | 클라우드 7-job CI(`vnc-loopback-smoke` 포함) 예정 |
-| 미확인 | 라이브 `vnc_smoke`, 실제 사용자 noVNC 인증 완료 후 자동화 재개, 지정 플레이스(`10754452512`/`111509469183927`) 공식 MCP 읽기 | 다음 단계에서 순차 실전 검증 |
+| HTTPS 릴레이 & Worker v13 | `6f095d0` Python 55/55 + Node 28/28 통과; Worker v13(`e0309e14`) 배포 + 전용 `/auth` Access 앱 생성 및 비인증 차단(`302`/`401`) 확인 | [회귀 테스트 #52087902755](https://github.com/mok9900/roblox/actions/runs/52087902755) |
+| Windows 준비 & TightVNC | `8ba4e04` Python 201/201, Windows 7-job CI 통과(TightVNC 2.8.85 SHA-256·서명·`127.0.0.1` RFB 3.8 + VncAuth + 정리) | [Windows 7-job #52086936668](https://github.com/mok9900/roblox/actions/runs/52086936668) |
+| 라이브 무로그인 noVNC 릴레이 | GitHub 호스팅 `windows-2022`(`1920x1080`) → TightVNC → OIDC `/runner-vnc/open` → `VNC_RELAY_WS_CONNECTED` → 자동 정리(`PUBLIC_LOG_TOKEN_LEAK=False`) | [RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132) |
+| 미확인 (다음 단계) | 소유자 브라우저 noVNC 화면/입력 실검증, 사용자 직접 인증 완료 후 자동화 재개, 지정 플레이스(`10754452512`/`111509469183927`) 공식 Studio MCP 읽기(Antigravity + ChatGPT `rstest`) | Antigravity 24시간 OAuth 재인증 후 실전 세션 실행 |
 
 ## 다음 작업
 

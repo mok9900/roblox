@@ -35,7 +35,7 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 | Failure Stage | Symptom | Recovery Action |
 | :--- | :--- | :--- |
 | Pre-login OIDC / Gmail preflight | `RS_DEV_PREFLIGHT_FAILED` or `GMAIL_READONLY_PREFLIGHT_FAILED` | Inspect OIDC claims / Worker status or Gmail OAuth secret validity; no Roblox login was attempted. |
-| Confirmed CAPTCHA or account protection | `CAPTCHA_CHALLENGE_CONFIRMED`, exit 31, or a protected prompt | Stop. Record the run, attempt and classification only. No remote desktop, input relay or automatic sign-in retry. |
+| Confirmed CAPTCHA or security challenge | `CAPTCHA_CHALLENGE_CONFIRMED` (exit 31) or `EMBEDDED_CHALLENGE_IFRAME_UNCLASSIFIED` (exit 35) | When `interactive_auth_on_challenge=true`, runner opens temporary loopback-only TightVNC + Cloudflare Access `/auth/viewer` (`monitor="interactive_auth"`). Fetch owner-only `viewer_url` via `/mcp` `get_auth_viewer` / `get_ci_status` so the owner completes official Roblox auth directly in browser; VNC auto-revokes & automation resumes. Never bypass CAPTCHA or log `viewer_url` publicly. |
 | Device approval | `awaiting_device_approval` on the current run | Let the owner verify the matching official Roblox request. Monitor the same job until it resumes, expires or stops. |
 | Login or 2FA selector | `EMAIL_CODE_FORM_NOT_PRESENT_AFTER_OFFICIAL_CHALLENGE` or `OFFICIAL_EMAIL_CHALLENGE_NOT_OFFERED` | Review sanitized classifications before attributing the failure to selectors. Test confirmed fixes without credentials. |
 | Official MCP setup / stdio | `OFFICIAL_STDIO_STAGE` failure or `STUDIO_MCP_SETUP_AND_TUNNEL_DOCTOR_VERIFIED` not reached | Inspect `MCP_PREF_SAFE_DIAG`, `MCP_FIRST_PARTY_PREF_RESTART_RESULT`, `MCP_AUTH_TOKEN_PRIMED`, `OFFICIAL_STUDIO_PROOF_SHAPE`. Never fabricate `mcp.bat`. |
@@ -46,11 +46,11 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 ## 4. Infrastructure Rollback Procedures
 
 ### Cloudflare Worker (`roblox-mcp`)
-- Worker v11 includes OIDC-authenticated `POST /development/status` and the read-only `get_ci_status` MCP tool. See [status verification](https://github.com/mok9900/roblox/actions/runs/52066389148). Verify the deployed version again before any rollback.
-- Verified rollback version (v10, 2026-12-06): `d1f4700f-ba4b-4392-8a2e-df3103404577`
-- Previous verified version (v9): `462074ad-1e5c-415b-a251-b1bc025aab8b`
-- Roll back via Cloudflare Workers Versions / Deployments API targeting `d1f4700f-ba4b-4392-8a2e-df3103404577` at 100%, preserving all four bindings.
+- Current deployed version (**v13**, 2026-12-27): `e0309e14-208a-4b88-99cc-c39cd4f8dc17` (deployment `d91c9480-9e8c-4fdb-810b-3e7d5dcec472`, `main@6f095d0`) — adds dedicated `vnc-v1` DO WebSocket relay (`/auth/*`, `/runner-vnc/*`), SHA-256-pinned official `@novnc/novnc@1.7.0`, and static MCP tool `get_auth_viewer` with `CF_ACCESS_AUTH_AUD` binding. Verified via [RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132).
+- Verified rollback version (**v11**, 2026-12-27): `7888800e-c3e2-48c6-8c49-c78ba758c5d7` (includes OIDC `POST /development/status` + `get_ci_status` + `statusResult`).
+- Earlier verified versions: v10 `d1f4700f-ba4b-4392-8a2e-df3103404577`, v9 `462074ad-1e5c-415b-a251-b1bc025aab8b`.
+- Roll back via Cloudflare Workers Versions / Deployments API targeting `7888800e-c3e2-48c6-8c49-c78ba758c5d7` at 100%, preserving all original bindings.
 
-### Cloudflare Access (`Roblox MCP private OAuth`)
-- A full pre-change JSON backup (`access_app_before.json`) was captured outside the repository in local Antigravity scratch storage before adding `https://antigravity.google/oauth-callback`.
-- To roll back, `PUT` the Access application endpoint removing `https://antigravity.google/oauth-callback` from `oauth_configuration.dynamic_client_registration.allowed_uris` while keeping the original two ChatGPT URIs and owner-only policy unchanged, then verify via `GET`.
+### Cloudflare Access (`Roblox MCP private OAuth` & `Roblox MCP Direct Auth Viewer`)
+- Existing `/mcp` app (`Roblox MCP private OAuth`) remains untouched (backup `access_app_before.json` saved locally).
+- Dedicated `/auth` app (`Roblox MCP Direct Auth Viewer`, owner-only email policy, separate `CF_ACCESS_AUTH_AUD`) can be removed independently without impacting `/mcp` OAuth.
