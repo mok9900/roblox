@@ -1,5 +1,9 @@
 # AI-to-AI continuity runbook: GitHub-hosted Roblox Studio MCP
 
+> [현재 진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [Windows 작업 기록](../docs/WORK_LOG.md) · [공동 작업 지침](../AGENTS.md)
+>
+> 아래는 실험 당시의 기록이다. 재실행 여부는 최신 진행 상황과 실제 실행 결과로 판단한다.
+
 **Permanent work ticket:** https://github.com/mok9900/roblox/issues/1  
 **Agent entrypoint:** `AGENTS.md` on both `main` and `feature/studio-openai-tunnel-assisted`.  
 **Last human user requirement:** keep going; all Windows automation MUST run on GitHub's own hosted Actions runners. No self-hosted or local runner.
