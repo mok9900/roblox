@@ -2,6 +2,14 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2026-12-27 18:18 KST · Antigravity · Cloudflare Access + noVNC 사용자 직접 인증 릴레이 구현
+
+- 기준은 [main 2bce667](https://github.com/mok9900/roblox/commit/2bce667a8cd350fc82a2fe39b34855f176d438e6)과 [Windows 4adde85](https://github.com/mok9900/roblox/commit/4adde857184939a9c18723d193225b1523bcb132)다.
+- 변경 이유: 소유자 지시에 따라 기존 `/mcp` OAuth·Durable Object(`development-v2`, `single-ci`)를 훼손하지 않으면서, Roblox CAPTCHA/보안 챌린지 발생 시 소유자가 브라우저에서 직접 공식 인증을 완료하고 자동화를 재개할 수 있는 임시 noVNC 시스템을 구현했다.
+- Cloudflare Access: 기존 `/mcp` 앱(`Roblox MCP private OAuth`)은 건드리지 않고, `/auth` 경로 전용 소유자 앱(`Roblox MCP Direct Auth Viewer`, 별도 `CF_ACCESS_AUTH_AUD`)을 분리 생성했다.
+- 변경 파일(`main`): `ci/https-mcp/vnc_broker.mjs`(전용 DO `vnc-v1`, 256비트 임시 토큰, DO `alarm()` 자동 만료, 이진 RFB↔텍스트 제어 프레임 분리, 러너에 `viewer_token` 미전달), `ci/https-mcp/auth_viewer_ui.mjs`(한국어 상태/재개/즉시종료 UI, strict CSP), `ci/https-mcp/novnc_rfb_bundle.mjs`(공식 `@novnc/novnc@1.7.0` 번들), `ci/https-mcp/worker.mjs`(`/auth/*`, `/runner-vnc/*`, `get_auth_viewer` 도구 및 `statusResult` `interactive_auth` 통합), `ci/https-mcp/development_broker.mjs`, `ci/https-mcp/status_reporter.py`, `ci/https-mcp/runner.py`, `ci/https-mcp/auth_guard.py`, `ci/https-mcp/test_vnc_broker.mjs`, `.github/workflows/roblox-workers-relay-dev.yml`(`vnc_smoke`, `interactive_auth_on_challenge`, `if: always()` VNC 정리), `.github/workflows/roblox-https-mcp-test.yml`, 공동 작업 문서(`AGENTS.md`, `docs/TASK_STATE.md`, `docs/ANTIGRAVITY_PROMPT.md`, `docs/MCP_TOOL_SCHEMAS.json`, `.agents/plugins/roblox-studio-mcp/rules/AGENTS.md`).
+- 검증 결과(로컬): `main` Python 55/55, Node 27/27(기존 23 + 신규 VNC 4) 통과. 클라우드 CI, Worker 배포, 무로그인 `vnc_smoke` 및 실제 사용자 인증/Studio MCP 연결은 다음 단계에서 실제 검증한다.
+
 ## 2026-12-27 17:49 KST · ChatGPT · 실행 결과 자동 정리
 
 - [main 076ef01](https://github.com/mok9900/roblox/commit/076ef013c9fdf18890e67f386348b8370526d302)과 [Windows 4adde85](https://github.com/mok9900/roblox/commit/4adde857184939a9c18723d193225b1523bcb132)의 변경 목록과 11개 파일을 GitHub에서 다시 읽어 대조했다.

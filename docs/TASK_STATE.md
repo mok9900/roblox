@@ -1,6 +1,6 @@
 # Roblox Studio MCP 진행 상황
 
-**2026-12-27 KST · 실제 로그인 차단 · 지정 플레이스 MCP 미확인**
+**2026-12-27 18:18 KST · noVNC 직접 인증 구현 완료(로컬 테스트 통과) · 클라우드 CI·Worker 배포·실전 검증 진행 중**
 
 [진행 이력 #1](https://github.com/mok9900/roblox/issues/1) · [Actions](https://github.com/mok9900/roblox/actions) · [릴레이 작업 기록](WORK_LOG.md) · [Windows 작업 기록](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [안티그래비티 지시문](ANTIGRAVITY_PROMPT.md)
 
@@ -10,9 +10,9 @@
 | --- | --- | --- |
 | 실제 로그인 | 1차는 인증 후 Studio 상태 확인 시간이 만료됐다. 2차는 `CAPTCHA_CHALLENGE_CONFIRMED` 코드 31로 12단계에서 중단됐다. 13단계 서비스는 시작되지 않았다. | [1차](https://github.com/mok9900/roblox/actions/runs/52063587979/attempts/1) · [2차 작업](https://github.com/mok9900/roblox/actions/runs/52063587979/job/160984262357) |
 | 상태 전송 | Worker v11에 사전 점검과 종료가 전달됐다. 이 실행에서 Studio 작업은 건너뛰었다. `source=ci_status`, `verified=false`였다. | [상태 전용 실행](https://github.com/mok9900/roblox/actions/runs/52066389148) |
-| HTTPS 릴레이 | `7478916` 기준 Python 55개와 Node 23개 통과 | [회귀 테스트](https://github.com/mok9900/roblox/actions/runs/52068435590) |
-| Windows 준비 | `5e097a8` 기준 Python 197개, Windows 작업 6개 통과. 빈 Edge 프로필을 같은 작업에서 다시 여는 동작 확인 | [Windows 테스트](https://github.com/mok9900/roblox/actions/runs/52068293265) |
-| 미확인 | 실제 계정 로그인 유지, 지정 플레이스 열기, 해당 인스턴스의 공식 MCP 읽기 | 새 Windows 머신으로 브라우저 인증 상태를 내보내지 않는다. [세션 동작](SAME_JOB_SESSION.md) |
+| HTTPS 릴레이 | `2bce667` 기반 noVNC DO 릴레이(`vnc-v1`)·전용 Cloudflare Access `/auth` 앱·공식 `@novnc/novnc@1.7.0` 번들 구현; 로컬 Python 55/55, Node 27/27 통과 | 클라우드 CI 및 Worker v13 배포 예정 |
+| Windows 준비 | `4adde85` 기반 TightVNC 2.8.85(`LoopbackOnly=1`·SHA-256·서명 검증), RFB 3.8 DES/WSS 브리지, `login-ui.py` 직접 인증 후 자동 재개 및 `finally` 정리 구현 | 클라우드 7-job CI(`vnc-loopback-smoke` 포함) 예정 |
+| 미확인 | 라이브 `vnc_smoke`, 실제 사용자 noVNC 인증 완료 후 자동화 재개, 지정 플레이스(`10754452512`/`111509469183927`) 공식 MCP 읽기 | 다음 단계에서 순차 실전 검증 |
 
 ## 다음 작업
 
@@ -24,7 +24,7 @@
 ## 실행과 검증
 
 - Studio는 GitHub 호스팅 Windows에서만 실행한다. 현재 경로는 `main`의 `roblox-workers-relay-dev.yml`과 HTTPS 릴레이다. `dev_hours=0`, `dev_allow_local_edits=false`로 한 머신에서 준비와 복구를 포함해 최대 358분을 쓴다. 취소와 종료 시각을 지키고 후속 머신을 자동으로 시작하지 않는다.
-- 인증이 필요한 실행을 중복 시작하지 않는다. 인증 보호 화면에서 재로그인하지 않는다. [GitHub Actions 이용 조건](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)에 따라 러너의 원격 데스크톱을 제공하지 않는다. 인증 화면이나 입력을 중계하지 않는다. Roblox가 직접 제시한 기기 승인만 같은 실행에서 소유자의 확인을 기다린다.
+- 인증이 필요한 실행을 중복 시작하지 않는다. CAPTCHA 자동 풀이·우회, 쿠키/토큰 복사, 공개 포트 개방은 절대 금지한다. Roblox 보안 챌린지 발생 시 전용 Cloudflare Access(`/auth/*`)와 세션별 256비트 임시 토큰으로 보호되는 임시 noVNC 뷰어 URL을 소유자 인증 `/mcp` 도구(`get_auth_viewer` / `get_ci_status`)로 전달하며, 소유자 직접 인증 완료 즉시 원격 세션 폐기·VNC 종료 후 자동화를 재개한다.
 - 기본 검증 대상은 로컬 `ci_only_baseplate_test`다. 사용자가 지정한 Universe `10754452512` / Place `111509469183927`는 읽기 전용이며 수정·게시하지 않는다. 해당 실행과 시도가 일치하는 최신 `verified=true`, `source=official_studio_mcp`, `selected_place.status=opened`, 두 ID와 `read_only=true` 및 읽기 전용 조회 결과를 대조해야 대상 연결을 보고할 수 있다. CI 성공 또는 상태 신호만으로 연결을 선언하지 않는다.
 
 ## 이전 자료

@@ -1,5 +1,5 @@
 name: RS development session - bounded rolling handoff
-run-name: ${{ inputs.status_only && 'RS status check (no Roblox login)' || 'RS development session' }}
+run-name: ${{ inputs.status_only && 'RS status check (no Roblox login)' || (inputs.vnc_smoke && 'RS noVNC smoke (no Roblox login)' || 'RS development session') }}
 on:
   workflow_dispatch:
     inputs:
@@ -7,6 +7,22 @@ on:
         description: 'Test OIDC status delivery only (no Roblox login, no Studio session)'
         type: boolean
         default: false
+      vnc_smoke:
+        description: 'Test TightVNC + Cloudflare Access noVNC relay live without Roblox login'
+        type: boolean
+        default: false
+      vnc_smoke_seconds:
+        description: 'Duration (10-300s) to hold credential-free noVNC smoke session open'
+        type: number
+        default: 120
+      interactive_auth_on_challenge:
+        description: 'Open temporary Cloudflare-Access-gated noVNC viewer if Roblox presents CAPTCHA or security challenge'
+        type: boolean
+        default: true
+      interactive_auth_timeout_seconds:
+        description: 'Bounded wait (120-900s) for owner direct auth via temporary noVNC viewer'
+        type: number
+        default: 600
       windows_runner:
         description: "Official GitHub-hosted Windows image"
         type: choice
@@ -97,8 +113,51 @@ jobs:
           send("completed")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'STATUS_PROBE_FAILED' }
+  vnc-smoke:
+    if: ${{ inputs.vnc_smoke && !inputs.status_only }}
+    name: Credential-free Windows TightVNC → Cloudflare noVNC relay smoke
+    runs-on: ${{ inputs.windows_runner || 'windows-2022' }}
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Windows VNC automation branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/studio-openai-tunnel-assisted
+          persist-credentials: false
+      - name: Checkout HTTPS relay source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: _relay
+          persist-credentials: false
+      - name: Copy relay helpers and install VNC bridge dependencies
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ci/https-mcp | Out-Null
+          Copy-Item _relay/ci/https-mcp/*.py ci/https-mcp/
+          python -m pip install --disable-pip-version-check --quiet 'psutil>=6.1,<8' 'websockets>=13,<16'
+      - name: Expand hosted display to 1080p
+        shell: pwsh
+        run: ./ci/assisted/configure-hosted-display.ps1
+      - name: Install verified TightVNC server and verify loopback RFB 3.8 auth
+        shell: pwsh
+        run: |
+          ./ci/assisted/install-vnc.ps1
+          python .\ci\assisted\vnc_session.py --local-loopback-test
+      - name: Run live Cloudflare noVNC relay smoke (no Roblox login)
+        shell: pwsh
+        run: |
+          python .\ci\assisted\vnc_session.py --smoke --duration ${{ inputs.vnc_smoke_seconds }}
+      - name: Guarantee VNC cleanup on exit
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'ci/assisted/vnc_session.py') { python .\ci\assisted\vnc_session.py --cleanup }
   github-hosted-roblox-mcp:
-    if: ${{ !inputs.status_only }}
+    if: ${{ !inputs.status_only && !inputs.vnc_smoke }}
     name: Ephemeral Windows Roblox Studio → Cloudflare HTTPS relay
     # No local/self-hosted runner or persistent Windows machine.
     runs-on: ${{ inputs.windows_runner || 'windows-2022' }}
@@ -216,6 +275,8 @@ jobs:
           GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.GMAIL_OAUTH_CLIENT_SECRET }}
           GMAIL_OAUTH_REFRESH_TOKEN: ${{ secrets.GMAIL_OAUTH_REFRESH_TOKEN }}
           ROBLOX_DEVICE_APPROVAL_WAIT_SECONDS: ${{ inputs.device_approval_wait_seconds }}
+          ROBLOX_INTERACTIVE_AUTH_ENABLED: ${{ inputs.interactive_auth_on_challenge && '1' || '0' }}
+          ROBLOX_INTERACTIVE_AUTH_TIMEOUT_SECONDS: ${{ inputs.interactive_auth_timeout_seconds }}
           ROBLOX_MCP_SETUP_ONLY: '1'
         run: |
           ./ci/assisted/session.ps1
@@ -246,6 +307,8 @@ jobs:
           GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.GMAIL_OAUTH_CLIENT_SECRET }}
           GMAIL_OAUTH_REFRESH_TOKEN: ${{ secrets.GMAIL_OAUTH_REFRESH_TOKEN }}
           ROBLOX_DEVICE_APPROVAL_WAIT_SECONDS: ${{ inputs.device_approval_wait_seconds }}
+          ROBLOX_INTERACTIVE_AUTH_ENABLED: ${{ inputs.interactive_auth_on_challenge && '1' || '0' }}
+          ROBLOX_INTERACTIVE_AUTH_TIMEOUT_SECONDS: ${{ inputs.interactive_auth_timeout_seconds }}
           ROBLOX_MCP_SETUP_ONLY: '1'
         run: |
           if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 180000 -ge [long]$env:RS_MACHINE_DEADLINE_MS) { throw 'RS_RECOVERY_DEADLINE' }
@@ -264,3 +327,8 @@ jobs:
         run: |
           python ci/https-mcp/dev_runner.py --resume
           if ($LASTEXITCODE -ne 0) { throw 'RS_DEVELOPMENT_FAILED' }
+      - name: Always terminate temporary VNC server and revoke auth viewer on job exit
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'ci/assisted/vnc_session.py') { python .\ci\assisted\vnc_session.py --cleanup }

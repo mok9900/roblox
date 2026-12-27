@@ -7,7 +7,7 @@
     "2025-06-18",
     "2025-11-25"
   ],
-  "source": "worker.mjs@v11-status-beacon",
+  "source": "worker.mjs@v13-novnc-direct-auth",
   "static_tools": [
     {
       "name": "verify_ci_studio",
@@ -57,7 +57,21 @@
     },
     {
       "name": "get_ci_status",
-      "description": "Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",
+      "description": "Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, temporary direct-auth viewer info when active, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_auth_viewer",
+      "description": "Read-only owner-authenticated lookup for the active temporary noVNC direct-authentication viewer URL when a GitHub-hosted Roblox Studio runner awaits direct owner login/CAPTCHA completion. Returns inactive summary when no interactive auth session is open.",
       "inputSchema": {
         "type": "object",
         "properties": {},

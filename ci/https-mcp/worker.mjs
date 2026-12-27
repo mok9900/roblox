@@ -1,5 +1,8 @@
-// Private owner-authenticated MCP relay; v1 proof plus bounded v2 development sessions.
+// Private owner-authenticated MCP relay; v1 proof plus bounded v2 development sessions and temporary owner-only noVNC auth viewer.
 import {DurableDevelopmentRelay,verifiedDevelopmentProof} from "./development_broker.mjs";
+import {DurableVncRelay} from "./vnc_broker.mjs";
+import {AUTH_VIEWER_HTML,AUTH_VIEWER_JS} from "./auth_viewer_ui.mjs";
+import {NOVNC_RFB_JS} from "./novnc_rfb_bundle.mjs";
 const HOST = "roblox-mcp.parcel-mcp-seojun.workers.dev";
 const URL_BASE = "https://" + HOST;
 const GH_ISSUER = "https://token.actions.githubusercontent.com";
@@ -10,7 +13,8 @@ const PROBE = REPO + "/.github/workflows/roblox-workers-relay-test.yml@refs/head
 const LIVE = REPO + "/.github/workflows/roblox-workers-relay-live.yml@refs/heads/main";
 const DEV = REPO + "/.github/workflows/roblox-workers-relay-dev.yml@refs/heads/main";
 const TOOL = {name:"verify_ci_studio",description:"Read-only live Studio proof or verified=false with CI status. While starting, poll after next_check_seconds. Stop on blocked or inactive. Never solve challenges or replay sign-in.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
-const STATUS_TOOL = {name:"get_ci_status",description:"Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
+const STATUS_TOOL = {name:"get_ci_status",description:"Read-only sanitized status of the latest GitHub-hosted Roblox Studio runner, including live bootstrap/login stage, classified auth blockers, temporary direct-auth viewer info when active, and whether user Second-Device Approval is awaited. Never returns credentials or raw UI text.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
+const AUTH_VIEWER_TOOL = {name:"get_auth_viewer",description:"Read-only owner-authenticated lookup for the active temporary noVNC direct-authentication viewer URL when a GitHub-hosted Roblox Studio runner awaits direct owner login/CAPTCHA completion. Returns inactive summary when no interactive auth session is open.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
 const keys = new Map();
 const decoder = new TextDecoder("utf-8",{fatal:true});
 function json(data,status=200) {
@@ -67,10 +71,35 @@ async function runnerAuth(req,probe,development=false) {
 function accessConfigured(env) {
   return /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.CF_ACCESS_ISSUER||"")&&!!env.CF_ACCESS_AUD&&!!env.CF_ACCESS_ALLOWED_EMAIL;
 }
+function cookieValue(req,name) {
+  const raw=req.headers.get("Cookie")||"";
+  for(const part of raw.split(";")){
+    const i=part.indexOf("=");
+    if(i>0&&part.slice(0,i).trim()===name)return part.slice(i+1).trim();
+  }
+  return "";
+}
 async function ownerAuth(req,env) {
   if(!accessConfigured(env)) return false;
   const p=await verifyJwt(req.headers.get("Cf-Access-Jwt-Assertion"),env.CF_ACCESS_ISSUER,env.CF_ACCESS_AUD,env.CF_ACCESS_ISSUER+"/cdn-cgi/access/certs");
   return typeof p.email==="string"&&p.email.toLowerCase()===env.CF_ACCESS_ALLOWED_EMAIL.toLowerCase();
+}
+export async function ownerAuthViewer(req,env) {
+  if(!accessConfigured(env)||!env.CF_ACCESS_AUTH_AUD) return false;
+  const jwt=req.headers.get("Cf-Access-Jwt-Assertion")||cookieValue(req,"CF_Authorization");
+  if(!jwt) return false;
+  const p=await verifyJwt(jwt,env.CF_ACCESS_ISSUER,env.CF_ACCESS_AUTH_AUD,env.CF_ACCESS_ISSUER+"/cdn-cgi/access/certs");
+  return typeof p.email==="string"&&p.email.toLowerCase()===env.CF_ACCESS_ALLOWED_EMAIL.toLowerCase();
+}
+function authPageHeaders(contentType,cache="no-store") {
+  return {
+    "Content-Type":contentType,
+    "Cache-Control":cache,
+    "X-Content-Type-Options":"nosniff",
+    "X-Frame-Options":"DENY",
+    "Referrer-Policy":"no-referrer",
+    "Content-Security-Policy":`default-src 'self'; script-src 'self'; connect-src 'self' wss://${HOST}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'`,
+  };
 }
 async function readBody(req) {
   if(!(req.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) throw Error("bad content type");
@@ -118,17 +147,28 @@ export async function attachPlaceStatus(proof,catalog,dev){
 }
 // Clients that cached only verify_ci_studio can monitor setup without
 // treating a runner heartbeat, a cached status or a test as Studio proof.
-export async function statusResult(dev,verification=false){
+export async function statusResult(dev,verification=false,vnc=null){
   try{
     const response=await dev.fetch("https://relay.internal/development/status_get",{method:"POST"});
     if(!response.ok)throw Error("status unavailable");
     const v=await response.json();
     if(typeof v?.runner_active!=="boolean"||!Object.hasOwn(v,"status"))throw Error("invalid status");
+    let authViewer=null;
+    if(vnc){
+      try{
+        const vr=await vnc.fetch("https://relay.internal/vnc/owner_summary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url_base:URL_BASE})});
+        if(vr.ok)authViewer=await vr.json();
+      }catch{}
+    }
     const s=v.status, age=v.age_seconds;
     let monitor="idle", next=0, remaining=0;
     if(v.runner_active){
       monitor="verify_studio";
       next=5;
+    }else if(authViewer?.active){
+      monitor="interactive_auth";
+      next=10;
+      remaining=authViewer.expires_in_seconds??0;
     }else if(s){
       if(s.stage==="blocked")monitor="blocked";
       else if(["completed","deadline_reached"].includes(s.stage))monitor="finished";
@@ -137,10 +177,17 @@ export async function statusResult(dev,verification=false){
         remaining=Math.max(0,s.wait_seconds-age);
         monitor=remaining?"device_approval":"stale";
         next=Math.min(10,remaining);
+      }else if(s.stage==="awaiting_user_auth"){
+        remaining=Math.max(0,s.wait_seconds-age);
+        monitor=remaining?"interactive_auth":"stale";
+        next=Math.min(10,remaining);
       }else if(s.stage==="registered"||age>600)monitor="stale";
       else{monitor="starting";next=15;}
     }
     const value={...v,monitor,next_check_seconds:next,approval_seconds_left:remaining};
+    if(authViewer&&(authViewer.active||authViewer.last_state!=="idle")){
+      value.auth_viewer=authViewer;
+    }
     if(verification){
       value.verified=false;
       value.source="ci_status";
@@ -167,6 +214,7 @@ async function rpc(req,env) {
   }
   if(m.method==="ping")return ok({});
   const dev=env.RELAY.get(env.RELAY.idFromName("development-v2"));
+  const vnc=env.RELAY.get(env.RELAY.idFromName("vnc-v1"));
   let catalog=[];
   try{
     const d=await dev.fetch("https://relay.internal/development/catalog",{method:"POST"});
@@ -174,11 +222,20 @@ async function rpc(req,env) {
   }catch{}
   const listTool={name:"list_studio_tools",description:"List the tools of the active verified Studio development session, including owner-selected place tools when available.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true}};
   const callTool={name:"call_studio_tool",description:"Invoke a tool in the active verified catalog. Cloud places are read-only; local edits require explicit session opt-in. Requires the current Studio ID where applicable.",inputSchema:{type:"object",properties:{name:{type:"string"},arguments:{type:"object"}},required:["name","arguments"],additionalProperties:false}};
-  if(m.method==="tools/list")return ok({tools:[TOOL,listTool,callTool,STATUS_TOOL,...catalog]});
+  if(m.method==="tools/list")return ok({tools:[TOOL,listTool,callTool,STATUS_TOOL,AUTH_VIEWER_TOOL,...catalog]});
   if(m.method!=="tools/call")return err(-32601,"Method not found");
   if(p.name==="get_ci_status"){
     if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
-    return ok(await statusResult(dev));
+    return ok(await statusResult(dev,false,vnc));
+  }
+  if(p.name==="get_auth_viewer"){
+    if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
+    try{
+      const vr=await vnc.fetch("https://relay.internal/vnc/owner_summary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url_base:URL_BASE})});
+      if(!vr.ok)return ok({content:[{type:"text",text:JSON.stringify({active:false})}],isError:true});
+      const summary=await vr.json();
+      return ok({content:[{type:"text",text:JSON.stringify(summary)}],isError:false});
+    }catch{return ok({content:[{type:"text",text:"Auth viewer status unavailable."}],isError:true});}
   }
   if(p.name==="list_studio_tools"){
     if(JSON.stringify(p.arguments??{})!=="{}")return err(-32602,"Invalid arguments");
@@ -202,7 +259,7 @@ async function rpc(req,env) {
     }catch{return ok({content:[{type:"text",text:"Development request failed; outcome unknown."}],isError:true});}
   }
   if(action.name!==TOOL.name||p.name!==TOOL.name)return err(-32602,"Development runner unavailable or tool denied");
-  const unavailable=async()=>ok(await statusResult(dev,true));
+  const unavailable=async()=>ok(await statusResult(dev,true,vnc));
   try{
     const broker=env.RELAY.get(env.RELAY.idFromName("single-ci"));
     const r=await broker.fetch("https://relay.internal/request",{method:"POST"});
@@ -215,7 +272,75 @@ async function rpc(req,env) {
 export default {
   async fetch(req,env) {
     const u=new URL(req.url);
-    if(u.hostname!==HOST||u.protocol!=="https:"||u.search)return json({error:"Not found"},404);
+    if(u.hostname!==HOST||u.protocol!=="https:")return json({error:"Not found"},404);
+    if(u.pathname==="/auth"||u.pathname.startsWith("/auth/")){
+      if(!accessConfigured(env)||!env.CF_ACCESS_AUTH_AUD)return json({error:"Direct auth viewer OAuth is not configured"},503);
+      try{if(!await ownerAuthViewer(req,env))return json({error:"Unauthorized"},401);}catch{return json({error:"Unauthorized"},401);}
+      if(u.pathname==="/auth"||u.pathname==="/auth/viewer"){
+        if(req.method!=="GET")return json({error:"Method not allowed"},405);
+        return new Response(AUTH_VIEWER_HTML,{status:200,headers:authPageHeaders("text/html; charset=utf-8","no-store")});
+      }
+      if(u.pathname==="/auth/viewer.js"){
+        if(req.method!=="GET")return json({error:"Method not allowed"},405);
+        return new Response(AUTH_VIEWER_JS,{status:200,headers:authPageHeaders("application/javascript; charset=utf-8","no-store")});
+      }
+      if(u.pathname==="/auth/novnc.js"){
+        if(req.method!=="GET")return json({error:"Method not allowed"},405);
+        return new Response(NOVNC_RFB_JS,{status:200,headers:authPageHeaders("application/javascript; charset=utf-8","private, max-age=3600")});
+      }
+      const vnc=env.RELAY.get(env.RELAY.idFromName("vnc-v1"));
+      const sid=u.searchParams.get("sid")||"";
+      const token=u.searchParams.get("t")||"";
+      if(u.pathname==="/auth/status"){
+        if(req.method!=="GET")return json({error:"Method not allowed"},405);
+        const vr=await vnc.fetch("https://relay.internal/vnc/viewer_status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid,t:token})});
+        if(!vr.ok)return vr;
+        const vncData=await vr.json();
+        let ciData=null;
+        try{
+          const dev=env.RELAY.get(env.RELAY.idFromName("development-v2"));
+          const dr=await dev.fetch("https://relay.internal/development/status_get",{method:"POST"});
+          if(dr.ok)ciData=await dr.json();
+        }catch{}
+        return json({vnc:vncData,ci:ciData},200);
+      }
+      if(u.pathname==="/auth/action"){
+        if(req.method!=="POST")return json({error:"Method not allowed"},405);
+        const origin=req.headers.get("Origin");
+        if(origin!==URL_BASE)return json({error:"Origin denied"},403);
+        let payload;
+        try{payload=await readBody(req);}catch{return json({error:"Invalid body"},400);}
+        return vnc.fetch("https://relay.internal/vnc/viewer_action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid,t:token,payload})});
+      }
+      if(u.pathname==="/auth/ws"){
+        if(req.method!=="GET")return json({error:"Method not allowed"},405);
+        const origin=req.headers.get("Origin");
+        if(origin!==URL_BASE)return json({error:"Origin denied"},403);
+        const h=new Headers(req.headers);
+        return vnc.fetch(new Request("https://relay.internal/vnc/client_ws"+u.search,{method:"GET",headers:h}));
+      }
+      return json({error:"Not found"},404);
+    }
+    if(u.pathname.startsWith("/runner-vnc/")){
+      if(!accessConfigured(env)||!env.CF_ACCESS_AUTH_AUD)return json({error:"Direct auth viewer not configured"},503);
+      let id;
+      try{id=await runnerAuth(req,false,true);}catch{return json({error:"Unauthorized"},401);}
+      const vnc=env.RELAY.get(env.RELAY.idFromName("vnc-v1"));
+      if(u.pathname==="/runner-vnc/ws"){
+        if(req.method!=="GET")return json({error:"Method not allowed"},405);
+        const h=new Headers(req.headers);
+        h.set("X-Verified-Runner",id);
+        return vnc.fetch(new Request("https://relay.internal/vnc/runner_ws"+u.search,{method:"GET",headers:h}));
+      }
+      if(u.search||req.method!=="POST")return json({error:"Not found"},404);
+      const map={"/runner-vnc/open":"/vnc/open","/runner-vnc/update":"/vnc/update","/runner-vnc/close":"/vnc/close"};
+      const target=map[u.pathname];
+      if(!target)return json({error:"Not found"},404);
+      let body={};
+      try{body=await readBody(req);}catch{return json({error:"Invalid body"},400);}
+      return vnc.fetch("https://relay.internal"+target,{method:"POST",headers:{"Content-Type":"application/json","X-Verified-Runner":id},body:JSON.stringify(body)});
+    }
+    if(u.search)return json({error:"Not found"},404);
     if(u.pathname==="/mcp") {
       if(!accessConfigured(env))return json({error:"Owner OAuth is not configured"},503);
       const origin=req.headers.get("Origin");
@@ -237,9 +362,14 @@ export default {
   }
 };
 export class Relay {
-  constructor(state){this.active=null;this.lastRunner=null;this.development=state?.storage?new DurableDevelopmentRelay(state.storage):null;}
+  constructor(state){this.active=null;this.lastRunner=null;this.development=state?.storage?new DurableDevelopmentRelay(state.storage):null;this.vnc=state?.storage?new DurableVncRelay(state.storage):null;}
+  async alarm(){if(this.vnc)await this.vnc.alarm();}
   async fetch(req) {
     const path=new URL(req.url).pathname;
+    if(path.startsWith("/vnc/")){
+      if(!this.vnc)return json({error:"VNC storage unavailable"},503);
+      return this.vnc.fetch(req);
+    }
     if(req.method!=="POST")return json({error:"Method not allowed"},405);
     if(path.startsWith("/development/")){
       if(!this.development)return json({error:"Development storage unavailable"},503);

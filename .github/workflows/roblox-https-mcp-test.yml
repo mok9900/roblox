@@ -45,4 +45,4 @@ jobs:
           node-version: '22'
       - name: Verify isolated worker relay lifecycle
         shell: pwsh
-        run: node --test ci/https-mcp/test_worker.mjs
+        run: node --test ci/https-mcp/test_worker.mjs ci/https-mcp/test_vnc_broker.mjs

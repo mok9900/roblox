@@ -13,9 +13,9 @@ import re
 
 STAGES = frozenset((
     "preflight", "installing_studio", "submitting_login", "awaiting_email_2fa",
-    "awaiting_device_approval", "verifying_baseplate", "priming_official_mcp",
-    "verifying_studio_mcp", "opening_place", "registered", "blocked",
-    "deadline_reached", "completed",
+    "awaiting_device_approval", "awaiting_user_auth", "verifying_baseplate",
+    "priming_official_mcp", "verifying_studio_mcp", "opening_place",
+    "registered", "blocked", "deadline_reached", "completed",
 ))
 CLASSES = frozenset((
     "", "NONE", "EMAIL_OTP_FORM", "EMAIL_METHOD_AVAILABLE",
@@ -25,10 +25,11 @@ CLASSES = frozenset((
     "BACKUP_CODE_OR_SMS_REQUIRED", "EMBEDDED_CHALLENGE_IFRAME_UNCLASSIFIED",
     "CREDENTIAL_OR_LOGIN_ERROR", "UI_UNRECOGNIZED_OR_ACCESSIBILITY_GAP",
     "AUTH_GUARD_OVERLAPPING_RUN_DETECTED", "AUTH_GUARD_COOLDOWN_ACTIVE",
-    "OPAQUE_STUDIO_UI_EDITFILE_VERIFYING",
+    "OPAQUE_STUDIO_UI_EDITFILE_VERIFYING", "USER_INTERACTIVE_AUTH_REQUIRED",
 ))
 ACTIONS = frozenset((
     "", "none", "approve_on_trusted_roblox_app",
+    "complete_interactive_auth_via_viewer",
     "wait_cooldown_or_official_user_verification", "wait_rate_limit_cooldown",
     "inspect_credentials_or_roblox_status",
     "passkey_not_supported_on_ephemeral_runner",
