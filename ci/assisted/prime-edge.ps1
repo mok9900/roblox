@@ -21,7 +21,7 @@ if (-not $edge) { throw 'EDGE_EXE_NOT_FOUND' }
 $key = 'HKCU:\SOFTWARE\Policies\Microsoft\Edge'
 New-Item -Path $key -Force | Out-Null
 foreach ($location in @('HKLM:\SOFTWARE\Policies\Microsoft\Edge',$key)) {
-    $old = Get-ItemPropertyValue -LiteralPath $location -Name UserDataDir -ErrorAction SilentlyContinue
+    $old = (Get-ItemProperty -LiteralPath $location -ErrorAction SilentlyContinue).UserDataDir
     if ($old -and $old -ne $profile) { throw 'EDGE_PROFILE_POLICY_CONFLICT' }
 }
 New-ItemProperty -Path $key -Name UserDataDir -PropertyType String -Value $profile -Force | Out-Null
