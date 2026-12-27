@@ -218,9 +218,9 @@ jobs:
           ROBLOX_DEVICE_APPROVAL_WAIT_SECONDS: ${{ inputs.device_approval_wait_seconds }}
           ROBLOX_MCP_SETUP_ONLY: '1'
         run: |
-          python ci/https-mcp/status_reporter.py --stage submitting_login
           ./ci/assisted/session.ps1
       - name: Serve verified development session and hand off before deadline
+        id: serve
         shell: pwsh
         env:
           ROBLOX_USERNAME: ''
@@ -230,4 +230,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python ci/https-mcp/dev_runner.py
+          if ($LASTEXITCODE -eq 23 -and $env:RS_DEV_HOURS -eq '0' -and $env:RS_DEV_ALLOW_EDITS -eq 'false') {
+            'recheck=yes' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'RS_DEVELOPMENT_FAILED' }
+      - name: Revalidate Studio once on the original Windows machine
+        if: steps.serve.outputs.recheck == 'yes'
+        shell: pwsh
+        timeout-minutes: 32
+        env:
+          RS_RECHECK: '1'
+          GH_TOKEN: ${{ github.token }}
+          GMAIL_OAUTH_CLIENT_ID: ${{ secrets.GMAIL_OAUTH_CLIENT_ID }}
+          GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.GMAIL_OAUTH_CLIENT_SECRET }}
+          GMAIL_OAUTH_REFRESH_TOKEN: ${{ secrets.GMAIL_OAUTH_REFRESH_TOKEN }}
+          ROBLOX_DEVICE_APPROVAL_WAIT_SECONDS: ${{ inputs.device_approval_wait_seconds }}
+          ROBLOX_MCP_SETUP_ONLY: '1'
+        run: |
+          if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 180000 -ge [long]$env:RS_MACHINE_DEADLINE_MS) { throw 'RS_RECOVERY_DEADLINE' }
+          python ci/https-mcp/auth_guard.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'RS_RECOVERY_GUARD_BLOCKED' }
+          ./ci/assisted/session.ps1
+      - name: Resume verified read-only session within the original deadline
+        if: steps.serve.outputs.recheck == 'yes'
+        shell: pwsh
+        env:
+          ROBLOX_USERNAME: ''
+          ROBLOX_PASSWORD: ''
+          CONTROL_PLANE_API_KEY: ''
+          CONTROL_PLANE_TUNNEL_ID: ''
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python ci/https-mcp/dev_runner.py --resume
           if ($LASTEXITCODE -ne 0) { throw 'RS_DEVELOPMENT_FAILED' }

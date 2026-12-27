@@ -1,0 +1,11 @@
+# Windows session lifetime
+
+Use the GitHub-hosted Windows development workflow with dev_hours=0 and local edits disabled. One machine owns the whole run, including the initial check, Studio setup, optional recovery and final verification. Startup and recovery consume the original 358 minutes. Cancelling the job or reaching its deadline ends this session.
+
+The current user's Edge policy and the visible Edge launch both use the BrowserProfile folder under RUNNER_TEMP/RobloxMCP. The script checks that one matching browser owns the profile. A startup lock prevents concurrent launches. No profile, cookie, login credential or token is exported to an artifact or cache. State, Checkpoint and Logs are job-local. Checkpoint/relay.json holds the relay session identifier, job identity, deadline and requested target only. It cannot authenticate to Roblox or replace GitHub OIDC.
+
+Studio must show stable signed-in UI for the startup shortcut. Browser callback completion must also lead to positive Studio evidence. The pinned local editor and the official Studio MCP proof remain mandatory. For selected cloud Places the proof must identify the exact universe and place with read_only=true. Unknown startup UI still requires the existing guarded form selectors before an initial sign-in. An inaccessible window alone never authorizes a second sign-in.
+
+During idle polls the monitor checks the official Studio connection every 45 seconds. After three consecutive misses it reconnects the local MCP client first. Temporary relay outages wait with backoff without replaying user commands. Only a missing Studio process or a stable login screen can request one same-job recheck. The recheck observes Studio again, attempts normal sign-in only for a confirmed sign-in prompt, and otherwise checks the isolated editor. The credential-bearing setup step is separated from the credential-free serving steps. A protected prompt blocks automation. Device approval uses Roblox's existing trusted-device flow when available. There is no interactive desktop for a human to complete a CAPTCHA on the hosted runner.
+
+The Windows profile test uses an empty browser and never logs in. The session guard tests simulate outages, failed verification, client recovery and resumed registration. Neither is proof of a live account session. Check rstest for a fresh official_studio_mcp result.

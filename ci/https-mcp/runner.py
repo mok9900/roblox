@@ -30,6 +30,10 @@ def read_json(req):
             raise ValueError("response not an object")
         return value
 
+class TemporaryRelayError(RuntimeError):
+    pass
+
+
 class Runner:
     def __init__(self):
         self.token = None
@@ -69,7 +73,11 @@ class Runner:
             return read_json(req)
         except urllib.error.HTTPError as exc:
             print(f"WORKERS_RELAY_HTTP={exc.code} path={path}",flush=True)
+            if exc.code in (408,429,500,502,503,504):
+                raise TemporaryRelayError("relay temporarily unavailable") from None
             raise RuntimeError("relay HTTP failed") from None
+        except (OSError, TimeoutError):
+            raise TemporaryRelayError("relay transport interrupted") from None
         except Exception:
             print(f"WORKERS_RELAY_TRANSPORT_FAILED path={path}",flush=True)
             raise RuntimeError("relay transport failed") from None
@@ -140,3 +148,4 @@ if __name__=="__main__":
         main()
     except Exception:
         raise SystemExit("WORKERS_RELAY_FAILED: no credentials or raw response logged") from None
+

@@ -9,10 +9,11 @@ import os
 import time
 import urllib.request
 import uuid
-from runner import Runner, OPENER, hosted_only
+from runner import Runner, OPENER, hosted_only, TemporaryRelayError
 from studio_session import StudioSession
 from place_open import exact_id
 from status_reporter import report_status
+from session_guard import Monitor, RECHECK, bind_job, hosted_job
 
 WORKFLOW="https://api.github.com/repos/mok9900/roblox/actions/workflows/roblox-workers-relay-dev.yml/dispatches"
 OVERLAP_MS=1800000
@@ -134,6 +135,7 @@ def main():
     hosted_only()
     p=argparse.ArgumentParser()
     p.add_argument("--validate-only",action="store_true")
+    p.add_argument("--resume",action="store_true")
     args=p.parse_args()
     hours=int(os.environ.get("RS_DEV_HOURS","0"))
     sid=os.environ.get("RS_DEV_SESSION_ID","")
@@ -143,6 +145,8 @@ def main():
     machine_deadline=int(os.environ["RS_MACHINE_DEADLINE_MS"]) if hours==0 else None
     session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline)
     target=smoke_target(os.environ.get("RS_DEV_SMOKE_UNIVERSE",""),os.environ.get("RS_DEV_SMOKE_PLACE",""),hop,edits,hours)
+    if not hosted_job() or (args.resume and hours!=0):
+        raise RuntimeError("invalid hosted runner or resume mode")
     if args.validate_only:return
     client=Runner()
     report_status("verifying_studio_mcp",client=client)
@@ -166,6 +170,10 @@ def main():
             if proof.get("selected_place"):
                 print("RS_DEVELOPMENT_CLOUD_READ_PROOF_VERIFIED",flush=True)
         plan=session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline)
+        monitor=None
+        if hours==0:
+            bind_job(plan,target,args.resume)
+            monitor=Monitor(resume=args.resume)
         registration={k:plan[k] for k in ("session_id","session_end","deadline","allow_edits")}
         registration.update(proof=proof,catalog=session.visible_catalog())
         if client.post("/development/register",registration).get("registered") is not True:
@@ -174,6 +182,7 @@ def main():
         report_status("registered",client=client)
         dispatched=False
         errors=0
+        outages=0
         while now_ms()<plan["deadline"]:
             try:
                 job=client.post("/development/poll",{"session_id":plan["session_id"]})
@@ -188,6 +197,24 @@ def main():
                     if client.post("/development/result",result).get("accepted") is not True:
                         raise RuntimeError("result not accepted")
                     print("RS_DEVELOPMENT_RESULT_ACCEPTED",flush=True)
+                if monitor and role=="active" and job.get("request_id") is None:
+                    observation=monitor.poll(session)
+                    if observation not in ("idle","healthy"):
+                        print("RS_SESSION_HEALTH="+observation,flush=True)
+                    if observation in ("closed","login"):
+                        if now_ms()+180000>=plan["deadline"]:
+                            raise SystemExit("RS_INSUFFICIENT_RECOVERY_BUDGET")
+                        report_status("verifying_studio_mcp",signals=["recheck_"+observation],client=client)
+                        raise SystemExit(RECHECK)
+                    if observation in ("blocked","exhausted"):
+                        report_status("blocked",signals=["recheck_"+observation],client=client)
+                        raise SystemExit("RS_RECHECK_STOPPED")
+                    if observation=="reconnected":
+                        registration["catalog"]=session.visible_catalog()
+                        registration["proof"]=session.verify_development()
+                        if registration["proof"].get("verified") is True:
+                            if client.post("/development/register",registration).get("registered") is not True:
+                                raise RuntimeError("renewal failed")
                 if role=="active" and not dispatched and now_ms()>=plan["deadline"]-OVERLAP_MS and successor_payload(plan):
                     dispatched=True
                     try:
@@ -196,6 +223,16 @@ def main():
                         # An ambiguous dispatch response must not create another job.
                         print("RS_SUCCESSOR_DISPATCH_UNCONFIRMED",flush=True)
                 errors=0
+                outages=0
+            except TemporaryRelayError:
+                if hours!=0:
+                    errors+=1
+                    if errors>=5:raise RuntimeError("development relay unavailable") from None
+                outages=min(outages+1,5)
+                pause=min(60,5*2**(outages-1),max(0,(plan["deadline"]-now_ms())/1000))
+                print("RS_NETWORK_WAIT_NO_LOGIN",flush=True)
+                time.sleep(pause)
+                continue
             except Exception:
                 errors+=1
                 print("RS_DEVELOPMENT_RELAY_FAILURE",flush=True)
@@ -207,3 +244,4 @@ def main():
 if __name__=="__main__":
     try: main()
     except Exception: raise SystemExit("RS_DEVELOPMENT_FAILED: details withheld") from None
+
