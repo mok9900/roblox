@@ -342,3 +342,26 @@ test("blocked challenge is terminal and cannot trigger another login",async()=>{
   }
   assert.equal((await statusResult({fetch:async()=>new Response(null,{status:503})},true)).isError,true);
 });
+
+test("concurrent Antigravity and ChatGPT requests serialize cleanly in FIFO order without 409 Busy",async()=>{
+  const storage=new MemoryStorage();
+  let t=1000;
+  const r=new DurableDevelopmentRelay(storage,{now:()=>t,requestTimeout:5000});
+  const reg={session_id:sid,session_end:7201000,deadline:3601000,allow_edits:false,proof,catalog:cat};
+  assert.equal((await r.call("/development/register","100:1",reg)).status,200);
+  const p1=r.call("/development/request",null,{name:"list_roblox_studios",arguments:{}});
+  const p2=r.call("/development/request",null,{name:"get_studio_state",arguments:{studio_id:"s1"}});
+  const p3=r.call("/development/request",null,{name:"list_roblox_studios",arguments:{}});
+  await r.tail;
+  const expected=["list_roblox_studios","get_studio_state","list_roblox_studios"];
+  for(let i=0;i<3;i++){
+    const job=(await r.call("/development/poll","100:1",{session_id:sid})).value;
+    assert.equal(job.action.name,expected[i]);
+    const res=await r.call("/development/result","100:1",{request_id:job.request_id,generation:job.generation,result:{content:[{type:"text",text:`ok-${i}`}]}});
+    assert.equal(res.status,200);
+  }
+  const [r1,r2,r3]=await Promise.all([p1,p2,p3]);
+  assert.equal(r1.status,200);assert.equal(r1.value.result.content[0].text,"ok-0");
+  assert.equal(r2.status,200);assert.equal(r2.value.result.content[0].text,"ok-1");
+  assert.equal(r3.status,200);assert.equal(r3.value.result.content[0].text,"ok-2");
+});

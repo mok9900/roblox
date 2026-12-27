@@ -118,7 +118,11 @@ class StudioSession:
     def verify(self,startup_wait=0):
         deadline=time.monotonic()+min(60,max(0,startup_wait))
         while True:
-            count,_=self.discover()
+            try:
+                count,_=self.discover()
+            except RuntimeError:
+                if time.monotonic()>=deadline:raise
+                count=0
             if count!=0 or time.monotonic()>=deadline:
                 return {"verified":count==1,"matching_local_fixtures":count,"source":"official_studio_mcp"}
             time.sleep(min(5,max(0,deadline-time.monotonic())))
@@ -127,12 +131,21 @@ class StudioSession:
         """Fresh proof of the local fixture or the explicitly selected read-only place."""
         deadline=time.monotonic()+min(60,max(0,startup_wait))
         while True:
-            payload=self.snapshot()
+            try:
+                payload=self.snapshot()
+            except RuntimeError:
+                if time.monotonic()>=deadline:raise
+                time.sleep(min(2,max(0,deadline-time.monotonic())))
+                continue
             count=local_fixture_count(payload)
             records=fixture_records(payload)
             local_ok=(count==1 and len(records)==1 and isinstance(records[0].get("id"),str)
                       and bool(records[0]["id"]))
             cloud=verified_cloud_record(payload,self.opener.target) if self.opener and self.opener.target else None
+            if cloud is not None and self.opener:
+                self.opener.retire_if_ready(verified=True)
+            elif self.opener and self.opener.target:
+                self.opener.retire_if_ready(verified=False)
             if count<=1 and count==len(records) and cloud is not None:
                 if not local_ok or cloud["id"]!=records[0]["id"]:
                     try:
@@ -180,7 +193,13 @@ class StudioSession:
         if name in ("open_studio_place","get_open_place_status"):
             if not self.opener:raise ValueError("place opening not enabled")
             if name=="get_open_place_status" and args:raise ValueError("unexpected arguments")
-            payload=self.snapshot()
+            try:
+                payload=self.snapshot()
+            except RuntimeError:
+                if name=="get_open_place_status" and self.live and self.opener.target is not None and not self.opener.launch_failed and self.opener.now()-self.opener.started<90:
+                    payload={}
+                else:
+                    raise
             value=self.opener.open(args,payload,root_lookup=(lambda u:self.resolve_root(u,payload)) if self.live else None) if name=="open_studio_place" else self.opener.status(payload)
             return {"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value}
         return self._invoke_native(name,args)
@@ -188,14 +207,29 @@ class StudioSession:
     def _invoke_native(self,name,args,payload=None):
         if name not in self.allowed or name not in self.catalog:
             raise ValueError("tool denied")
-        if payload is None:
-            payload=self.snapshot()
-        count=local_fixture_count(payload)
-        records=fixture_records(payload)
-        if count!=len(records) or count>1:
-            raise RuntimeError("local fixture ambiguous")
-        cloud=verified_cloud_record(payload,self.opener.target) if self.opener and self.opener.target else None
-        if cloud:records.append(cloud)
+        attempts=3 if (payload is None and self.live) else 1
+        records=[]
+        for attempt in range(attempts):
+            try:
+                current=self.snapshot() if payload is None else payload
+            except RuntimeError:
+                if attempt+1<attempts:
+                    time.sleep(1.5)
+                    continue
+                raise
+            count=local_fixture_count(current)
+            records=fixture_records(current)
+            if count!=len(records) or count>1:
+                raise RuntimeError("local fixture ambiguous")
+            cloud=verified_cloud_record(current,self.opener.target) if self.opener and self.opener.target else None
+            if cloud:
+                if self.opener:self.opener.retire_if_ready(verified=True)
+                records.append(cloud)
+            ready=bool(records) and (not (self.opener and self.opener.target) or cloud is not None)
+            if not ready and attempt+1<attempts:
+                time.sleep(1.5)
+                continue
+            break
         if not records:
             raise RuntimeError("verified target unavailable")
         ids=[r.get("id") for r in records]

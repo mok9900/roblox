@@ -143,6 +143,35 @@ class PlaceOpeningTests(unittest.TestCase):
     def test_local_edit_sessions_cannot_open_cloud(self):
         with StudioSession(["stub"],child_factory=FakeChild,allow_local_edits=True,allow_place_open=True) as s:
             with self.assertRaises(ValueError):s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
+    def test_prior_studios_retire_once_on_verified_open_or_fallback(self):
+        t=[10.0]
+        prior={(101,1.0),(102,2.0)}
+        launcher=Mock(return_value=prior)
+        retirer=Mock(return_value=2)
+        opener=PlaceOpener(launcher=launcher,root_lookup=lambda u:"222",now=lambda:t[0],retirer=retirer)
+        with StudioSession(["stub"],child_factory=FakeChild,allow_place_open=True,place_opener=opener) as s:
+            self.assertEqual(s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})["structuredContent"]["status"],"opening")
+            retirer.assert_not_called()
+            t[0]=25.0
+            self.assertEqual(s.invoke("get_open_place_status",{})["structuredContent"]["status"],"opening")
+            retirer.assert_not_called()
+            s.child.records=[self.cloud()]
+            self.assertEqual(s.invoke("get_open_place_status",{})["structuredContent"]["status"],"opened")
+            retirer.assert_called_once_with(prior)
+            self.assertEqual(s.invoke("get_open_place_status",{})["structuredContent"]["status"],"opened")
+            retirer.assert_called_once()
+    def test_live_session_retries_transient_empty_snapshot(self):
+        session,_=self.setup_session()
+        with unittest.mock.patch("studio_session.time.sleep") as sleep:
+            with session as s:
+                s.live=True
+                s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
+                snapshots=[{"studios":[]},{"studios":[self.cloud()]}]
+                s.snapshot=Mock(side_effect=snapshots)
+                out=s.invoke("get_studio_state",{"studio_id":"cloud-id"})
+                self.assertFalse(out.get("isError",False))
+                self.assertEqual(s.snapshot.call_count,2)
+                sleep.assert_called_once_with(1.5)
 
 class OfficialInstallPathTests(unittest.TestCase):
     def test_per_user_and_machine_roots(self):

@@ -143,32 +143,102 @@ def studio_executable():
     print("RS_PLACE_LAUNCH_EXE_VERIFIED",flush=True)
     return pinned
 
+def running_studio_keys(exe=None):
+    if os.name!="nt" or os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RUNNER_OS")!="Windows":
+        return set()
+    import psutil
+    keys=set()
+    for proc in psutil.process_iter(["pid","name","exe","create_time"]):
+        try:
+            if (proc.info["name"] or "").casefold()!="robloxstudiobeta.exe":continue
+            if exe is not None:
+                p=Path(proc.info["exe"]).resolve(strict=True)
+                if p!=exe:continue
+            ct=proc.info.get("create_time")
+            if isinstance(ct,(int,float)):
+                keys.add((int(proc.info["pid"]),round(float(ct),3)))
+        except (OSError,ValueError,TypeError,psutil.Error):continue
+    return keys
+
+def retire_prior_studios(prior_keys):
+    """Retire bootstrap/previous Studio instances once a newer EditPlace Studio is live so StudioMCP keeps one deterministic host."""
+    if not prior_keys or os.name!="nt" or os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RUNNER_OS")!="Windows":
+        return 0
+    import psutil
+    prior=set(prior_keys)
+    to_stop=[]
+    newer=0
+    for proc in psutil.process_iter(["pid","name","create_time"]):
+        try:
+            if (proc.info["name"] or "").casefold()!="robloxstudiobeta.exe":continue
+            ct=proc.info.get("create_time")
+            if not isinstance(ct,(int,float)):continue
+            key=(int(proc.info["pid"]),round(float(ct),3))
+            if key in prior:to_stop.append(proc)
+            else:newer+=1
+        except (OSError,ValueError,TypeError,psutil.Error):continue
+    if not to_stop or newer<1:
+        return 0
+    for proc in to_stop:
+        try:proc.terminate()
+        except psutil.Error:pass
+    _,alive=psutil.wait_procs(to_stop,timeout=6)
+    for proc in alive:
+        try:proc.kill()
+        except psutil.Error:pass
+    if alive:
+        psutil.wait_procs(alive,timeout=3)
+    time.sleep(1)
+    print(f"RS_PLACE_PRIOR_STUDIOS_RETIRED count={len(to_stop)} active_remaining={newer}",flush=True)
+    return len(to_stop)
+
 def launch_place(target):
     universe,place=map(exact_id,target)
     exe=studio_executable()
+    prior=running_studio_keys(exe)
     try:
         subprocess.Popen([str(exe),"--task","EditPlace","--placeId",place,"--universeId",universe],cwd=str(exe.parent),env=safe_env(),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,shell=False)
     except OSError:
         print("RS_PLACE_LAUNCH_PROCESS_FAILED",flush=True)
         raise RuntimeError("Studio process launch failed") from None
     print("RS_PLACE_LAUNCH_PROCESS_STARTED",flush=True)
+    return prior
 
 class PlaceOpener:
-    def __init__(self,launcher=launch_place,root_lookup=public_root,now=time.monotonic):
+    def __init__(self,launcher=launch_place,root_lookup=public_root,now=time.monotonic,retirer=retire_prior_studios):
         self.launcher=launcher
         self.root_lookup=root_lookup
         self.now=now
+        self.retirer=retirer
         self.target=None
         self.started=0
         self.attempted=set()
         self.launch_failed=False
+        self.prior_studios=set()
+        self.prior_retired=True
+
+    def retire_if_ready(self,verified=False):
+        if self.prior_retired or not self.prior_studios or self.launch_failed or self.target is None:
+            return
+        if not verified and self.now()-self.started<35:
+            return
+        try:
+            retired=self.retirer(self.prior_studios)
+        except Exception:
+            print("RS_PLACE_PRIOR_STUDIOS_RETIRE_FAILED",flush=True)
+            return
+        if verified or retired:
+            self.prior_retired=True
+            self.prior_studios=set()
 
     def status(self,payload):
         if self.target is None:return {"status":"idle"}
         result={"universe_id":self.target[0],"place_id":self.target[1]}
         record=verified_cloud_record(payload,self.target)
         if record is not None:
+            self.retire_if_ready(verified=True)
             return {**result,"status":"opened","studio_id":record["id"],"name":record.get("name",""),"mode":record["mode"]}
+        self.retire_if_ready(verified=False)
         return {**result,"status":"not_verified" if self.launch_failed or self.now()-self.started>=90 else "opening"}
 
     def open(self,args,payload,root_lookup=None):
@@ -181,10 +251,16 @@ class PlaceOpener:
         self.target=target
         self.started=self.now()
         self.launch_failed=False
+        self.prior_studios=set()
+        self.prior_retired=True
         if verified_cloud_record(payload,target) is not None:
             return self.status(payload)
         self.attempted.add(target)
-        try:self.launcher(target)
+        try:
+            prior=self.launcher(target)
+            if isinstance(prior,(set,frozenset)) and prior:
+                self.prior_studios=set(prior)
+                self.prior_retired=False
         except Exception:
             self.launch_failed=True
             raise RuntimeError("launch failed; outcome not verified") from None

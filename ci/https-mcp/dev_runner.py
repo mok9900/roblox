@@ -79,7 +79,7 @@ def execute(job,session):
     try:
         if a["name"]=="verify_ci_studio":
             if a["arguments"]:raise ValueError("unexpected arguments")
-            proof=session.verify_development()
+            proof=session.verify_development(startup_wait=10 if getattr(session,"live",False) is True else 0)
             result={"content":[{"type":"text","text":json.dumps(proof)}],"isError":not proof["verified"]}
         else:
             result=session.invoke(a["name"],a["arguments"])
@@ -183,6 +183,7 @@ def main():
         dispatched=False
         errors=0
         outages=0
+        fast_poll_until=0.0
         while now_ms()<plan["deadline"]:
             try:
                 job=client.post("/development/poll",{"session_id":plan["session_id"]})
@@ -197,6 +198,7 @@ def main():
                     if client.post("/development/result",result).get("accepted") is not True:
                         raise RuntimeError("result not accepted")
                     print("RS_DEVELOPMENT_RESULT_ACCEPTED",flush=True)
+                    fast_poll_until=time.monotonic()+20.0
                 if monitor and role=="active" and job.get("request_id") is None:
                     observation=monitor.poll(session)
                     if observation not in ("idle","healthy"):
@@ -237,7 +239,7 @@ def main():
                 errors+=1
                 print("RS_DEVELOPMENT_RELAY_FAILURE",flush=True)
                 if errors>=5:raise RuntimeError("development relay unavailable") from None
-            time.sleep(5)
+            time.sleep(0.25 if time.monotonic()<fast_poll_until else 2.5)
         print("RS_DEVELOPMENT_DEADLINE_REACHED",flush=True)
         report_status("deadline_reached",client=client)
 

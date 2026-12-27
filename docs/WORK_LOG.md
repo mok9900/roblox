@@ -2,6 +2,18 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2026-12-27 19:43 KST · Antigravity · 단일 Studio 인스턴스 전환(이전 로컬 창 정리) 및 Antigravity·ChatGPT 동시 호출 요청 큐(Worker v14) 구현
+
+- 기준은 [main 2dff60a](https://github.com/mok9900/roblox/commit/2dff60aed23e407e76c630c4d1d77d5bdf071b71), [Windows 8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e).
+- 근본 원인 분석(Run `#52090513230` 후속 관찰):
+  1. **이중 `RobloxStudioBeta.exe` 슬롯 경합**: 부트스트랩 로컬 Baseplate(`1c82670d-...`)를 닫지 않은 채 `--task EditPlace`(`ee9dde6b-...`, Place `111509469183927`)를 추가 실행하면, 공식 `StudioMCP.exe`의 단일 호스트 슬롯을 약 60초 뒤 로컬 Baseplate가 다시 점유하여 `verify_ci_studio`가 `verified=false`(`matching_local_fixtures=1`)로 떨어지고 지정 Place 도구 호출이 `wrong or stale studio ID`로 차단되며 `session_health.py` 창 개수(`len(windows)!=1`) 판정도 `unknown`이 된다.
+  2. **동시 클라이언트 `409 Busy` 충돌**: Antigravity(`roblox-studio-relay`)와 ChatGPT(`rstest`)가 동시에 또는 병렬로 MCP 도구를 호출할 때 `DevelopmentBroker.request()`가 대기열 없이 즉시 `409 Busy`를 반환하고 러너 폴링 간격이 5초 고정이라 다중 호출이 실패했다.
+- 수정 사항(`main`):
+  - `ci/https-mcp/place_open.py`: `launch_place()` 실행 직전 기존 `RobloxStudioBeta.exe` `(pid, create_time)` 집합을 기록하고, 신규 지정 Place Studio가 `opened` 검증되는 즉시(또는 신규 Studio 프로세스 생존 확인 하에 35초 폴백 시) 이전 부트스트랩 Studio 프로세스만 안전 종료(`retire_prior_studios`)하여 단일 지정 Place Studio만 `StudioMCP.exe`에 연결되도록 보장.
+  - `ci/https-mcp/studio_session.py`, `ci/https-mcp/dev_runner.py`: 라이브 세션 일시적 빈 스냅샷 재시도(최대 3회, 1.5초 간격), `verify_ci_studio` 라이브 `startup_wait=10`, 요청 직후 20초간 고속 폴링(`0.25s`, 유휴 `2.5s`) 적용.
+  - `ci/https-mcp/development_broker.mjs`, `ci/https-mcp/worker.mjs`: 최대 12개 FIFO 요청 대기열(`MAX_QUEUE=12`) 추가로 Antigravity + ChatGPT 동시/병렬 요청을 `409 Busy` 없이 순서대로 직렬 처리(롤링 핸드오프·타임아웃·편집 격리 펜싱 유지), MCP `initialize`에 `2024-11-05` 호환 추가 및 `call_studio_tool` 무인자(`arguments` 생략 시 `{}`) 허용.
+  - `ci/https-mcp/test_studio_session.py`, `ci/https-mcp/test_worker.mjs`: 이전 Studio 정리·라이브 스냅샷 재시도·동시 다중 클라이언트 FIFO 직렬화 단위 테스트 추가.
+
 ## 2026-12-27 19:09 KST · Antigravity · 실전 Studio MCP 연결 및 지정 Place(`10754452512`/`111509469183927`) Antigravity 라이브 검증 성공
 
 - 기준은 [main a66ae3f](https://github.com/mok9900/roblox/commit/a66ae3fcad4a20c513be3d2bf283da59a6904cdf), [Windows 8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e), Worker v13(`e0309e14`).

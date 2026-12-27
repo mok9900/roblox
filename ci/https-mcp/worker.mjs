@@ -209,7 +209,7 @@ async function rpc(req,env) {
   const p=m.params??{};
   if(!p||typeof p!=="object"||Array.isArray(p)) return err(-32602,"Invalid params");
   if(m.method==="initialize") {
-    const supported=["2025-03-26","2025-06-18","2025-11-25"];
+    const supported=["2024-11-05","2025-03-26","2025-06-18","2025-11-25"];
     return ok({protocolVersion:supported.includes(p.protocolVersion)?p.protocolVersion:"2025-11-25",capabilities:{tools:{listChanged:false}},serverInfo:{name:"roblox-workers-relay",version:"0.1.0"}});
   }
   if(m.method==="ping")return ok({});
@@ -243,8 +243,8 @@ async function rpc(req,env) {
   }
   let action={name:p.name,arguments:p.arguments??{}};
   if(p.name==="call_studio_tool"){
-    if(!p.arguments||typeof p.arguments!=="object"||Array.isArray(p.arguments)||Object.keys(p.arguments).sort().join(",")!=="arguments,name")return err(-32602,"Invalid arguments");
-    action=p.arguments;
+    if(!p.arguments||typeof p.arguments!=="object"||Array.isArray(p.arguments)||typeof p.arguments.name!=="string"||Object.keys(p.arguments).some(k=>k!=="name"&&k!=="arguments"))return err(-32602,"Invalid arguments");
+    action={name:p.arguments.name,arguments:p.arguments.arguments??{}};
   }
   if(!action.arguments||typeof action.arguments!=="object"||Array.isArray(action.arguments))return err(-32602,"Invalid arguments");
   if(action.name===TOOL.name&&JSON.stringify(action.arguments)!=="{}")return err(-32602,"Invalid arguments");

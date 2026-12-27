@@ -1,6 +1,6 @@
 // Staged bounded development relay. Requires authenticated runner identity
 // from the existing Worker; no public path to this class.
-const MAX_SESSION=24*60*60*1000, OVERLAP=30*60*1000, FRESH=20000;
+const MAX_SESSION=24*60*60*1000, OVERLAP=30*60*1000, FRESH=20000, MAX_QUEUE=12;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RUN=/^\d+:\d+$/;
 const READ=new Set(["open_studio_place","get_open_place_status","list_roblox_studios","get_studio_state","search_game_tree","inspect_instance","script_search","script_read","script_grep","get_console_output","screen_capture","list_skills","skill"]);
@@ -50,7 +50,7 @@ function validCatalog(c,edits){
 export class DevelopmentBroker {
   constructor({now=()=>Date.now(),makeId=()=>crypto.randomUUID(),requestTimeout=60000}={}){
     this.now=now;this.makeId=makeId;this.requestTimeout=requestTimeout;
-    this.session=null;this.active=null;this.standby=null;this.pending=null;
+    this.session=null;this.active=null;this.standby=null;this.pending=null;this.queue=[];
     this.generation=0;this.used=new Set();this.blocked=false;this.status=null;
   }
   fresh(r){return !!this.session&&!!r&&this.now()<r.deadline&&this.now()-r.at<=FRESH&&this.now()<this.session.end;}
@@ -58,9 +58,28 @@ export class DevelopmentBroker {
     if(this.pending||!this.fresh(this.standby))return false;
     this.active=this.standby;this.standby=null;this.generation++;return true;
   }
+  drainInvalidQueue(){
+    while(this.queue.length&&(this.blocked||!this.fresh(this.active))){
+      const next=this.queue.shift();
+      next.cancel(this.blocked?error("Interrupted edit session; manual reconciliation required",409):error("Development runner unavailable",503));
+    }
+  }
+  dequeue(){
+    while(!this.pending&&this.queue.length){
+      this.clean();
+      this.promote();
+      if(this.blocked||!this.fresh(this.active)){
+        this.drainInvalidQueue();
+        break;
+      }
+      const next=this.queue.shift();
+      next.activate(this.active.id,this.generation);
+    }
+  }
   clean(){
     if(this.standby&&this.now()>=this.standby.deadline)this.standby=null;
     if(this.session&&this.now()>=this.session.end&&!this.pending){
+      while(this.queue.length)this.queue.shift().cancel(error("Development runner unavailable",503));
       this.session=null;this.active=null;this.standby=null;this.used.clear();this.blocked=false;
     }
     if(this.status&&this.now()-this.status.updated_at>STATUS_TTL){
@@ -125,7 +144,7 @@ export class DevelopmentBroker {
     if(!r)return reply({role:"retired",request_id:null});
     if(this.now()>=r.deadline||this.now()>=this.session.end)return reply({role:"retired",request_id:null});
     r.at=this.now();
-    if(!this.pending)this.promote();
+    if(!this.pending){this.promote();this.dequeue();}
     if(this.active?.id!==id)return reply({role:this.standby?.id===id?"standby":"retired",request_id:null});
     const p=this.pending;
     if(p&&p.runner===id&&!p.delivered){p.delivered=true;return reply({role:"active",request_id:p.id,generation:p.generation,action:p.action});}
@@ -139,18 +158,45 @@ export class DevelopmentBroker {
     this.clean();if(!this.pending)this.promote();
     if(this.blocked)return error("Interrupted edit session; manual reconciliation required",409);
     if(!this.fresh(this.active))return error("Development runner unavailable",503);
-    if(this.pending)return error("Busy",409);
     if(!isObject(action)||!isObject(action.arguments)||typeof action.name!=="string"||bytes(action)>60000)return error("Invalid action",400);
     if(action.name!=="verify_ci_studio"&&!this.active.catalog.some(t=>t.name===action.name))return error("Tool denied",403);
-    const id=this.makeId(),runner=this.active.id,generation=this.generation;
+    if(this.pending&&this.queue.length>=MAX_QUEUE)return error("Busy",409);
+    const id=this.makeId();
     return new Promise(resolve=>{
+      let settled=false;
       const timer=setTimeout(()=>{
-        if(this.pending?.id===id){if(this.session?.edits&&this.pending.delivered)this.blocked=true;this.pending=null;}
+        if(settled)return;
+        settled=true;
+        const idx=this.queue.findIndex(q=>q.id===id);
+        if(idx>=0)this.queue.splice(idx,1);
+        if(this.pending?.id===id){
+          if(this.session?.edits&&this.pending.delivered)this.blocked=true;
+          this.pending=null;
+          this.dequeue();
+        }
         resolve(error("Request timeout; outcome unknown",504));
       },this.requestTimeout);
-      this.pending={id,runner,generation,action,delivered:false,finish:(v)=>{
-        clearTimeout(timer);this.pending=null;resolve(v);
-      }};
+      const activate=(runner,generation)=>{
+        if(action.name!=="verify_ci_studio"&&!this.active?.catalog?.some(t=>t.name===action.name)){
+          settled=true;clearTimeout(timer);resolve(error("Tool denied",403));return;
+        }
+        this.pending={id,runner,generation,action,delivered:false,finish:(v)=>{
+          if(settled)return;
+          settled=true;clearTimeout(timer);this.pending=null;resolve(v);
+        }};
+      };
+      if(!this.pending){
+        activate(this.active.id,this.generation);
+      }else{
+        this.queue.push({
+          id,
+          activate,
+          cancel:(v)=>{
+            if(settled)return;
+            settled=true;clearTimeout(timer);resolve(v);
+          },
+        });
+      }
     });
   }
   snapshot(){
@@ -172,13 +218,14 @@ export class DevelopmentBroker {
       this.generation++;
       if(this.session?.edits&&v.interrupted.delivered)this.blocked=true;
     }
+    while(this.queue.length)this.queue.shift().cancel(error("Development storage reset",503));
     this.pending=null;this.clean();
   }
   result(id,b){
     const p=this.pending;
     if(!p||!p.delivered||p.runner!==id||b?.request_id!==p.id||b.generation!==p.generation)return error("Stale request");
     if(!isObject(b.result)||bytes(b.result)>60000)return error("Invalid result",400);
-    p.finish(reply({result:b.result}));this.promote();return reply({accepted:true});
+    p.finish(reply({result:b.result}));this.promote();this.dequeue();return reply({accepted:true});
   }
 }
 
