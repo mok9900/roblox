@@ -63,7 +63,8 @@ jobs:
           server=$!
           a() { adb -s emulator-5554 "$@"; }
           test "$(a shell getprop ro.kernel.qemu | tr -d '\r')" = 1
-          a shell cmd location help > evidence/location-api.txt
+          a shell cmd location help > evidence/location-api.txt 2>&1 || true
+          echo "STARTING_SYNTHETIC_OBSERVER_INSTALL"
           a install -g probe.apk
           a shell cmd location set-location-enabled true
           a shell appops set com.android.shell android:mock_location allow
