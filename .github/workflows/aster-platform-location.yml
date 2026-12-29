@@ -21,8 +21,8 @@ jobs:
           SDK=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
           "$SDK" --sdk_root="$ANDROID_HOME" --install 'platform-tools' 'emulator' 'platforms;android-35' 'system-images;android-35;google_apis;x86_64'
           BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          mkdir -p probe-classes probe-dex evidence
-          cat > probe-manifest.xml <<'EOF'
+          mkdir -p probe-classes probe-dex probe-manifest evidence
+          cat > probe-manifest/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="qa.aster.probe" android:versionCode="1" android:versionName="1">
             <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="32"/>
             <uses-permission android:name="android.permission.INTERNET"/>
@@ -34,7 +34,7 @@ jobs:
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           javac --release 8 -classpath "$JAR" -d probe-classes apk-test/LocationProbe.java
           "$BT/d8" --min-api 24 --lib "$JAR" --output probe-dex $(find probe-classes -name '*.class')
-          "$BT/aapt" package -f -M probe-manifest.xml -I "$JAR" -F probe-unsigned.apk
+          "$BT/aapt" package -f -M probe-manifest/AndroidManifest.xml -I "$JAR" -F probe-unsigned.apk
           zip -j probe-unsigned.apk probe-dex/classes.dex
           "$BT/zipalign" -f 4 probe-unsigned.apk probe-aligned.apk
           keytool -genkeypair -keystore "$RUNNER_TEMP/observer.jks" -storepass android -keypass android -alias probe -dname "CN=Disposable test observer" -keyalg RSA -validity 3650
@@ -64,7 +64,7 @@ jobs:
           a install -g probe.apk
           a shell cmd location set-location-enabled true
           a shell appops set com.android.shell android:mock_location allow
-          cleanup() { a shell cmd location providers remove-test-provider gps >/dev/null 2>&1 || true; a shell appops set com.android.shell android:mock_location default || true; kill "$server" 2>/dev/null || true; }
+          cleanup() { a shell cmd location providers remove-test-provider gps >/dev/null 2>&1 || true; a shell cmd location providers remove-test-provider network >/dev/null 2>&1 || true; a shell appops set com.android.shell android:mock_location default || true; kill "$server" 2>/dev/null || true; }
           trap cleanup EXIT
           phase() {
             a shell am force-stop qa.aster.probe
@@ -77,24 +77,29 @@ jobs:
           phase baseline
           a shell cmd location providers add-test-provider gps --requiresSatellite --supportsAltitude --supportsSpeed --supportsBearing
           a shell cmd location providers set-test-provider-enabled gps true
+          a shell cmd location providers add-test-provider network --requiresNetwork
+          a shell cmd location providers set-test-provider-enabled network true
           phase_start() {
             a shell am force-stop qa.aster.probe
             a logcat -c
             a shell am start -W -n qa.aster.probe/.LocationProbe --es phase active
             for i in 1 2 3 4; do
               a shell cmd location providers set-test-provider-location gps --location 0.6,-25.1 --accuracy 10
+              a shell cmd location providers set-test-provider-location network --location 0.6,-25.1 --accuracy 10
               sleep 3
             done
             a logcat -d -s ASTER_QA:I '*:S' | tee evidence/active.log
           }
           phase_start
           a shell cmd location providers remove-test-provider gps
+          a shell cmd location providers remove-test-provider network
           a emu geo fix -25.0 0.5
           phase restored
           for p in baseline active restored; do
             grep -F "$p HTTP status=200 expectedPayload=true" "evidence/$p.log"
           done
           grep -E 'active .*provider=gps mock=true' evidence/active.log
+          grep -E 'active .*provider=network mock=true' evidence/active.log
           echo SYNTHETIC_ANDROID_MOCK_FLAG_AND_INDEPENDENT_HTTP_PASS
       - uses: actions/upload-artifact@v4
         if: always()
