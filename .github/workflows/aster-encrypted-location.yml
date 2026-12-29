@@ -1,0 +1,98 @@
+name: AsTeR Les encrypted-input Android validation
+on:
+  push:
+    branches: [aster-ai-les-test]
+    paths: ['apk-test/location-*.bin.enc']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-location-network:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decrypt authorized test inputs only in runner workspace
+        env:
+          APK_QA_KEY: ${{ secrets.ASTER_LES_QA_TRANSFER_1224 }}
+        run: |
+          set -euo pipefail
+          test -n "$APK_QA_KEY"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:APK_QA_KEY -in apk-test/location-original.bin.enc -out original.apk
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:APK_QA_KEY -in apk-test/location-candidate.bin.enc -out AsTeR_Ai_Les_OSM_beta.apk
+      - name: Verify exact user test inputs
+        run: |
+          mkdir -p evidence
+          sha256sum -c <<'SHA'
+          d75388e5464ba98b1446c1cd44847cdf3307138543c5860d78f6d2b14f162245  original.apk
+          7d792cec9023deab8d3f112dddbcd66fe4c055aea8591d09a87cef312516feb0  AsTeR_Ai_Les_OSM_beta.apk
+          SHA
+          python3 - <<'PY'
+          import hashlib,zipfile
+          with zipfile.ZipFile('original.apk') as a,zipfile.ZipFile('AsTeR_Ai_Les_OSM_beta.apk') as b:
+              assert a.testzip() is None and b.testzip() is None
+              assert a.read('classes.dex')==b.read('classes.dex')
+              assert a.read('AndroidManifest.xml')==b.read('AndroidManifest.xml')
+              print('Original GPS executable and manifest byte-identical; OSM is separate added DEX.')
+          PY
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs original.apk > evidence/original-signature.txt
+          "$BT/apksigner" verify --verbose --print-certs AsTeR_Ai_Les_OSM_beta.apk > evidence/candidate-signature.txt
+      - name: Install Android 35 Google APIs image and compile independent probe
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          SDK=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          "$SDK" --sdk_root="$ANDROID_HOME" --install 'platform-tools' 'emulator' 'platforms;android-35' 'system-images;android-35;google_apis;x86_64'
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p probe-classes probe-dex probe-manifest
+          cat > probe-manifest/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="qa.aster.probe" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="32"/>
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+            <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+            <application android:label="ASTER QA observer" android:usesCleartextTraffic="true"><activity android:name=".LocationProbe" android:exported="true"/></application>
+          </manifest>
+          EOF
+          JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac --release 8 -classpath "$JAR" -d probe-classes apk-test/LocationProbe.java
+          "$BT/d8" --min-api 24 --lib "$JAR" --output probe-dex $(find probe-classes -name '*.class')
+          "$BT/aapt" package -f -M probe-manifest/AndroidManifest.xml -I "$JAR" -F probe-unsigned.apk
+          zip -j probe-unsigned.apk probe-dex/classes.dex
+          "$BT/zipalign" -f 4 probe-unsigned.apk probe-aligned.apk
+          keytool -genkeypair -keystore "$RUNNER_TEMP/observer.jks" -storepass android -keypass android -alias probe -dname "CN=Disposable test observer" -keyalg RSA -validity 3650
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/observer.jks" --ks-pass pass:android --out probe.apk probe-aligned.apk
+          "$BT/apksigner" verify probe.apk
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/aster-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$(dirname "$SDK")/avdmanager" create avd -n aster-qa -p "$ANDROID_AVD_HOME/aster-qa.avd" -k 'system-images;android-35;google_apis;x86_64' --force
+          if [[ ! -s "$ANDROID_AVD_HOME/aster-qa.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/aster-qa.avd" > "$ANDROID_AVD_HOME/aster-qa.ini"
+          fi
+          nohup "$ANDROID_HOME/emulator/emulator" -avd aster-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
+          timeout 240 adb -s emulator-5554 wait-for-device
+          timeout 360 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell getprop ro.build.version.sdk
+      - name: Run actual original and candidate against independent location and HTTP probes
+        run: |
+          set -euo pipefail
+          mkdir -p fixture
+          printf ASTER_NETWORK_OK > fixture/probe
+          python3 -m http.server 18080 --bind 0.0.0.0 --directory fixture > evidence/http-fixture.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          python3 apk-test/run_app_probe.py
+      - name: Remove decrypted inputs from runner
+        if: always()
+        run: rm -f original.apk AsTeR_Ai_Les_OSM_beta.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-location-network-summary
+          path: |
+            evidence/summary.json
+            evidence/*-observer.log
+            evidence/http-fixture.log
+          retention-days: 7
