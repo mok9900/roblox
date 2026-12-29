@@ -1,8 +1,8 @@
-name: AsTeR Les encrypted-input Android validation
+name: AsTeR Les private-input Android validation
 on:
   push:
     branches: [aster-ai-les-test]
-    paths: ['apk-test/location-*.bin.enc']
+    paths: ['apk-test/actual-qa-trigger.txt']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,14 +11,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Decrypt authorized test inputs only in runner workspace
-        env:
-          APK_QA_KEY: ${{ secrets.ASTER_LES_QA_TRANSFER_1224 }}
+      - name: Checkout only authorized APKs from the private QA repository
+        uses: actions/checkout@v4
+        with:
+          repository: mok9900/aster-les-qa
+          ref: bf009a82e5594d7b3ef46c0dc50d7cd53c78d671
+          token: ${{ secrets.ASTER_LES_PRIVATE_QA_READ }}
+          persist-credentials: false
+          path: private-inputs
+          sparse-checkout: |
+            original.apk
+            AsTeR_Ai_Les_OSM_beta.apk
+          sparse-checkout-cone-mode: false
+      - name: Stage test binaries in disposable runner only
         run: |
           set -euo pipefail
-          test -n "$APK_QA_KEY"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:APK_QA_KEY -in apk-test/location-original.bin.enc -out original.apk
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:APK_QA_KEY -in apk-test/location-candidate.bin.enc -out AsTeR_Ai_Les_OSM_beta.apk
+          cp private-inputs/original.apk original.apk
+          cp private-inputs/AsTeR_Ai_Les_OSM_beta.apk AsTeR_Ai_Les_OSM_beta.apk
+          rm -rf private-inputs
       - name: Verify exact user test inputs
         run: |
           mkdir -p evidence
