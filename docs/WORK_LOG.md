@@ -2,6 +2,21 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2027-01-02 17:26 KST · Antigravity · Worker v16 배포 및 단일 Studio 지정 Place(`10754452512`/`111509469183927`) 병렬·반복 라이브 검증 완전 통과 (`Run #53270625706` 활성 유지 중)
+
+- 기준은 [main 48f3b96](https://github.com/mok9900/roblox/commit/48f3b9655615d44848a057be4656198dcf72a38a), [Windows b91f52a](https://github.com/mok9900/roblox/commit/b91f52af79fb14704ec8c8acdde5f8f0fb4b5cf0), Worker **v16**(`0e56789d-bdf4-4127-a2b1-22226600c363`, 배포 `4722634e-a205-4571-ab8a-32af27cfd95b`, 5개 모듈 SHA-256 검증·5개 바인딩 보존).
+- 추가 수정 사항(이전 Run `#52099968910` noVNC 브라우저 테스트 로그 분석 기반):
+  - `main` (`a82e01a`, `8bb784e`, `48f3b96`): 120초 이상 무응답한 중단 읽기 전용 세션을 신규 인증 러너가 안전 대체하도록 `development_broker.mjs` 보강, `auth_viewer_ui.mjs` 구형 `wsProtocols: ["binary"]` 제거 및 이전 소켓 `disconnect` 핸들러 가드(`if (rfb !== client) return;`), `vnc_broker.mjs` `persist()` 선행 및 `rfb_ended` 전파. GitHub CI [Run #53270111640](https://github.com/mok9900/roblox/actions/runs/53270111640) 통과(Python 57/57 + Node 30/30).
+  - `feature` (`b91f52a`): `vnc_session.py` 브라우저 WS `101`/`onopen` 대기 0.15초, 무비밀 RFB 핸드셰이크 상태 로그(`VNC_RFB_HANDSHAKE_STARTED`/`VERIFIED`/`STREAM_ENDED`) 및 `rfb_ended` 송신 추가. Windows 7-job CI [Run #53270556260](https://github.com/mok9900/roblox/actions/runs/53270556260) 통과(Python 201/201).
+- 실전 검증 [Run #53270625706 · 1차](https://github.com/mok9900/roblox/actions/runs/53270625706) (Job `164970179550`, `dev_hours=0`, 최대 ~358분 활성 유지 중):
+  - Gmail OAuth 2FA 자동 통과 → `OPAQUE_STUDIO_UI_EDITFILE_VERIFYING` → `priming_official_mcp` → `opening_place` → `retire_prior_studios`로 부트스트랩 로컬 Baseplate 정리 → `registered`(`catalog_size=11`)까지 자동 완주.
+  - **동시 병렬 호출(4개씩 3회, 총 12회) 100% 성공 / `409 Busy` 0건 / `wrong or stale studio ID` 0건**:
+    - `verify_ci_studio` 반복 3회(등록 직후~2분+ 경과) 모두 `{"verified": true, "matching_local_fixtures": 0, "source": "official_studio_mcp", "selected_place": {"status": "opened", "universe_id": "10754452512", "place_id": "111509469183927"}, "read_only": true}` 유지(이중 Studio 슬롯 경합 완전 해소 확인).
+    - `list_roblox_studios` 및 `get_open_place_status`: 단일 클라우드 Studio(`030c7a67-0ad7-4fe3-b549-453becedc141`, Place `111509469183927`, `mode="Edit"`, `persistedToCloud=true`)만 일관 반환.
+    - `get_studio_state`, `search_game_tree(Workspace, datamodel_type="Edit", max_depth=1)`, `search_game_tree(ReplicatedStorage, datamodel_type="Edit", max_depth=1)`(`ReplicatedStorage.GDT_Summon` 확인), `get_console_output` 모두 실데이터 반환.
+    - 읽기 전용 보호 실검증: `multi_edit` 호출 시 `Tool denied`로 차단 확인(원본 Place 미수정).
+- 남은 미검증 항목: ① 지금 활성 상태인 Run `#53270625706` 세션에 대한 **소유자 ChatGPT `rstest` 라이브 호출(Level 9)**(Worker v16 FIFO 큐 덕분에 Antigravity와 동시 사용 가능), ② Worker v16 + `feature@b91f52a` 반영 후 실제 브라우저 noVNC 원격 화면 표시·입력 검증(이번 실행은 Gmail 2FA 자동 통과로 CAPTCHA 미발동; 추후 챌린지 발생 시 또는 별도 `vnc_smoke`로 검증). 러너 `#53270625706`은 종료하지 않고 계속 유지함.
+
 ## 2026-12-27 19:43 KST · Antigravity · 단일 Studio 인스턴스 전환(이전 로컬 창 정리) 및 Antigravity·ChatGPT 동시 호출 요청 큐(Worker v14) 구현
 
 - 기준은 [main 2dff60a](https://github.com/mok9900/roblox/commit/2dff60aed23e407e76c630c4d1d77d5bdf071b71), [Windows 8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e).

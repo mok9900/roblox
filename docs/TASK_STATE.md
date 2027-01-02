@@ -1,6 +1,6 @@
 # Roblox Studio MCP 진행 상황
 
-**2026-12-27 19:09 KST · 실전 Studio MCP 연결 및 지정 Place(`10754452512`/`111509469183927`) Antigravity 라이브 검증 성공 (`Run #52090513230` 활성 유지 중)**
+**2027-01-02 17:26 KST · 단일 Studio 지정 Place(`10754452512`/`111509469183927`) 및 다중 클라이언트 FIFO 큐(Worker v16) 라이브 검증 완료 (`Run #53270625706` 활성 유지 중 · Antigravity·ChatGPT 동시 호출 준비 완료)**
 
 [진행 이력 #1](https://github.com/mok9900/roblox/issues/1) · [Actions](https://github.com/mok9900/roblox/actions) · [릴레이 작업 기록](WORK_LOG.md) · [Windows 작업 기록](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [안티그래비티 지시문](ANTIGRAVITY_PROMPT.md)
 
@@ -8,11 +8,11 @@
 
 | 범위 | 확인된 결과 | 근거 |
 | --- | --- | --- |
-| 실제 로그인 · 공식 Studio MCP · 지정 Place | **PASS (Antigravity 라이브 검증)** — `Run #52090513230` (Job `161067974040`) Step 12 통과·Step 13 활성 유지 중. `verify_ci_studio`가 `verified=true`, `source="official_studio_mcp"`, `selected_place.status="opened"` (`10754452512`/`111509469183927`), `read_only=true` 반환. 11개 도구 스키마 확보(`docs/MCP_TOOL_SCHEMAS.json`) 및 `list_roblox_studios`/`search_game_tree`/`get_open_place_status` 실응답 확인. | [실전 실행 #52090513230](https://github.com/mok9900/roblox/actions/runs/52090513230) |
-| HTTPS 릴레이 & Worker v13 | `6f095d0` Python 55/55 + Node 28/28 통과; Worker v13(`e0309e14`) 배포 + 전용 `/auth` Access 앱 생성 및 비인증 차단(`302`/`401`) 확인 | [회귀 테스트 #52087902755](https://github.com/mok9900/roblox/actions/runs/52087902755) |
-| Windows 준비 & TightVNC | `8ba4e04` Python 201/201, Windows 7-job CI 통과(TightVNC 2.8.85 SHA-256·서명·`127.0.0.1` RFB 3.8 + VncAuth + 정리) | [Windows 7-job #52086936668](https://github.com/mok9900/roblox/actions/runs/52086936668) |
-| 라이브 무로그인 noVNC 릴레이 | GitHub 호스팅 `windows-2022`(`1920x1080`) → TightVNC → OIDC `/runner-vnc/open` → `VNC_RELAY_WS_CONNECTED` → 자동 정리(`PUBLIC_LOG_TOKEN_LEAK=False`) | [RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132) |
-| 미확인 (남은 항목) | ① 현재 활성 `#52090513230`에 대한 ChatGPT `rstest` 라이브 호출(Level 9), ② 실제 소유자 브라우저 `/auth/viewer` 화면/입력 및 CAPTCHA 직접 인증 후 자동화 재개(이번 실행은 Gmail 2FA로 자동 통과), ③ OpenAI Tunnel `Roblox_Studio` 외부 UI 바인딩 | `#52090513230` 유지 중 ChatGPT `rstest` 즉시 호출 가능; 브라우저 noVNC 화면 테스트는 세션 종료 후 `vnc_smoke`로 별도 검증 권장 |
+| 실제 로그인 · 단일 공식 Studio MCP · 지정 Place | **PASS (단일 Studio 고정 + 병렬 호출 12/12 성공)** — `Run #53270625706` (Job `164970179550`, `dev_hours=0`, 최대 ~358분 활성 유지 중). `retire_prior_studios`로 부트스트랩 로컬 Baseplate 정리 후 단일 클라우드 Studio(`030c7a67-...`, Place `111509469183927`, `matching_local_fixtures=0`, `read_only=true`)가 2분+ 반복·병렬 호출에서 100% 일관 유지. `verify_ci_studio`, `list_roblox_studios`, `get_open_place_status`, `get_studio_state`, `search_game_tree`(`Workspace`/`ReplicatedStorage`), `get_console_output` 실데이터 성공 및 `multi_edit` 차단(`Tool denied`) 확인. | [실전 실행 #53270625706](https://github.com/mok9900/roblox/actions/runs/53270625706) |
+| HTTPS 릴레이 & Worker v16 | `48f3b96` Python 57/57 + Node 30/30 통과; Worker v16(`0e56789d`) 배포 — Antigravity·ChatGPT 동시 호출용 FIFO 요청 큐(`MAX_QUEUE=12`, `409 Busy` 0건), 120초 무응답 읽기 전용 세션 복구, `2024-11-05` MCP 호환, `noVNC` 구형 `binary` subprotocol 제거 및 `rfb_ended` 전파 반영 | [회귀 테스트 #53270111640](https://github.com/mok9900/roblox/actions/runs/53270111640) |
+| Windows 준비 & TightVNC | `b91f52a` Python 201/201, Windows 7-job CI 통과(TightVNC 2.8.85 SHA-256·서명·`127.0.0.1` RFB 3.8 + VncAuth + 150ms 브라우저 오픈 대기·안전 RFB 로그·정리) | [Windows 7-job #53270556260](https://github.com/mok9900/roblox/actions/runs/53270556260) |
+| 라이브 무로그인 noVNC 릴레이 | GitHub 호스팅 `windows-2022`(`1920x1080`) → TightVNC → OIDC `/runner-vnc/open` → `VNC_RELAY_WS_CONNECTED` → 자동 정리(`PUBLIC_LOG_TOKEN_LEAK=False`) + Access `/auth/viewer` 브라우저 UI 로드 및 만료 자동 폐기 확인(`#52098213865`, `#52099968910`) | [RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132) |
+| 미확인 (남은 항목) | ① 현재 활성 `#53270625706`에 대한 **소유자 ChatGPT `rstest` 라이브 호출(Level 9)**, ② Worker v16 + `feature@b91f52a` 수정 후 실제 브라우저 noVNC 화면 렌더링·입력 및 CAPTCHA 직접 인증 후 자동화 재개(이번 실행은 Gmail 2FA로 자동 통과), ③ OpenAI Tunnel `Roblox_Studio` 외부 UI 바인딩 | `#53270625706` 유지 중 Antigravity·ChatGPT `rstest` 동시 즉시 호출 가능; 브라우저 noVNC 화면 테스트는 세션 종료 후 `vnc_smoke` 또는 다음 챌린지 시 검증 |
 
 ## 다음 작업
 

@@ -6,14 +6,14 @@
 
 | Identifier | Server URL / Target | Transport | Auth Method | Config Location | Connection Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `roblox-studio-relay` | `https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp` | Streamable HTTP (JSON-RPC 2.0 `POST`) | Cloudflare Access Managed OAuth + DCR (`https://antigravity.google/oauth-callback` & `https://antigravity.google.com/oauth/callback` whitelisted 2026-12-26) | Global `~/.gemini/config/mcp_config.json` (active everywhere, refreshed via `RefreshMcpServers`) + Workspace plugin `.agents/plugins/roblox-studio-mcp/mcp_config.json` (`roblox-studio-mcp_roblox-studio-relay` when workspace open) | Registered & Access configured; awaiting user OAuth sign-in & live runner verification (Level 8 pending) |
+| `roblox-studio-relay` | `https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp` | Streamable HTTP (JSON-RPC 2.0 `POST`) | Cloudflare Access Managed OAuth + DCR (`https://antigravity.google/oauth-callback` & `https://antigravity.google.com/oauth/callback` whitelisted 2026-12-26) | Global `~/.gemini/config/mcp_config.json` (active everywhere) + Workspace plugin `.agents/plugins/roblox-studio-mcp/mcp_config.json` | **Connected & Live Verified (Level 8 & 10)** — Run `#53270625706` (Worker v16 `0e56789d`, 12/12 parallel calls on Place `111509469183927`, `read_only=true`, `multi_edit` denied) |
 | `cloudflare` (installed plugin) | `https://mcp.cloudflare.com/mcp` | Streamable HTTP | Cloudflare OAuth | Global Antigravity plugin (`cloudflare`) | Connected & verified (2026-12-26) |
 
 ## 2. ChatGPT Private Plugins (Legacy / Parallel Clients)
 
 | Name | Version | Plugin ID (ChatGPT internal, not an MCP URL) | Transport / Backend | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `rstest` | 1.0.0 | `plugin_asdk_app_6b093db465288191bd730193801b9a9a` | Cloudflare HTTPS MCP Relay (`https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp`), Access Managed OAuth | Historically verified end-to-end (Run `#46124366775`, 2026-11-28: `verify_ci_studio` → `verified=true`); re-verification scheduled with Live Run A |
+| `rstest` | 1.0.0 | `plugin_asdk_app_6b093db465288191bd730193801b9a9a` | Cloudflare HTTPS MCP Relay (`https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp`), Access Managed OAuth | Historically verified end-to-end (Run `#46124366775`, 2026-11-28); Worker v16 (`0e56789d`) FIFO queue (`MAX_QUEUE=12`) + flexible `call_studio_tool` deployed for simultaneous Antigravity + ChatGPT use on live Run `#53270625706` (owner ChatGPT live check ready) |
 | `roblox-studio-https` | 0.1.0 | `plugins_6b093c95b7848191afea3b2c733be5c4` | Same Cloudflare HTTPS MCP Relay endpoint (`https://roblox-mcp.parcel-mcp-seojun.workers.dev/mcp`), DCR OAuth | Initial read-only HTTPS verification plugin; shares endpoint and OAuth configuration with `rstest` |
 | `Roblox_Studio` | 1.0.0 | `plugin_asdk_app_6af977ff6cd8819197a693633993f550` | OpenAI Secure MCP Tunnel (`Roblox Studio MCP Auto Chatgpt with GitHub Action`) | **Blocked** — package exposes only `.app.json` and `.codex-plugin/plugin.json` aliases, not transport binding; returns `McpServerError: Tunnel-client has not been seen for 300 seconds` even during healthy runner control-plane polling. Requires signed-in ChatGPT/OpenAI Platform UI rebinding. |
 
