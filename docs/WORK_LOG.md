@@ -2,6 +2,12 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2027-01-02 KST · ChatGPT · rstest 도구 갱신 후 실제 조회 성공
+
+- [실행 53270625706 · 1차](https://github.com/mok9900/roblox/actions/runs/53270625706)에서 ChatGPT의 rstest 도구 16개와 Studio 카탈로그 11개를 확인했다. 기록 기준 커밋은 2627317이다.
+- 공식 MCP 검증에서 지정 플레이스가 읽기 전용으로 열렸고, 클라우드 Studio 한 개가 일치했다. 편집 모드 상태와 Workspace 및 ReplicatedStorage의 1단계 조회를 확인했다. 게임 수정 및 게시는 수행하지 않았다.
+- 다음 호출 시 실행과 대상 ID를 다시 확인한다. 편집 권한은 활성화하지 않았다.
+
 ## 2027-01-02 17:26 KST · Antigravity · Worker v16 배포 및 단일 Studio 지정 Place(`10754452512`/`111509469183927`) 병렬·반복 라이브 검증 완전 통과 (`Run #53270625706` 활성 유지 중)
 
 - 기준은 [main 48f3b96](https://github.com/mok9900/roblox/commit/48f3b9655615d44848a057be4656198dcf72a38a), [Windows b91f52a](https://github.com/mok9900/roblox/commit/b91f52af79fb14704ec8c8acdde5f8f0fb4b5cf0), Worker **v16**(`0e56789d-bdf4-4127-a2b1-22226600c363`, 배포 `4722634e-a205-4571-ab8a-32af27cfd95b`, 5개 모듈 SHA-256 검증·5개 바인딩 보존).
