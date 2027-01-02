@@ -1,6 +1,6 @@
 # Roblox Studio MCP 진행 상황
 
-**2027-01-02 18:14 KST · 단일 Studio 지정 Place(`10754452512`/`111509469183927`)에서 Antigravity + ChatGPT(`rstest`) 양쪽 동시 라이브 검증(Level 8·9) 완료 (`Run #53270625706` 활성 유지 중)**
+**2027-01-02 18:47 KST · Worker v17 배포 완료(무중단 · 공식 Studio MCP 전체 도구 opt-in + 실시간 `read_only ↔ full` 핫픽스 전환 + 청크 DO 스토리지, `Run #53270625706`은 읽기 전용 활성 유지 중)**
 
 [진행 이력 #1](https://github.com/mok9900/roblox/issues/1) · [Actions](https://github.com/mok9900/roblox/actions) · [릴레이 작업 기록](WORK_LOG.md) · [Windows 작업 기록](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [안티그래비티 지시문](ANTIGRAVITY_PROMPT.md)
 
@@ -9,7 +9,7 @@
 | 범위 | 확인된 결과 | 근거 |
 | --- | --- | --- |
 | 실제 로그인 · 단일 공식 Studio MCP · 지정 Place (Antigravity + ChatGPT 동시) | **PASS (Level 8 + Level 9 + 45분 경과 재검증 통과)** — `Run #53270625706` (Job `164970179550`, `dev_hours=0`, 최대 ~358분 활성 유지 중). `retire_prior_studios`로 부트스트랩 로컬 Baseplate 정리 후 단일 클라우드 Studio(`030c7a67-...`, Place `111509469183927`, `matching_local_fixtures=0`, `read_only=true`) 유지. **Antigravity**(`roblox-studio-relay`, 45분 경과 포함 병렬 16/16 성공: `Workspace`/`ReplicatedStorage`/`ServerScriptService`/`get_console_output`, `multi_edit` 차단)와 **ChatGPT**(`rstest`, 도구 16개·Studio 카탈로그 11개, `Workspace`/`ReplicatedStorage` 실조회, [73498b9](https://github.com/mok9900/roblox/commit/73498b982a7311392b672c2b738ce9e4463a2cee)) 양쪽 동시 라이브 조회 완료. | [실전 실행 #53270625706](https://github.com/mok9900/roblox/actions/runs/53270625706) |
-| HTTPS 릴레이 & Worker v16 | `48f3b96` Python 57/57 + Node 30/30 통과; Worker v16(`0e56789d`) 배포 — Antigravity·ChatGPT 동시 호출용 FIFO 요청 큐(`MAX_QUEUE=12`, `409 Busy` 0건), 120초 무응답 읽기 전용 세션 복구, `2024-11-05` MCP 호환, `noVNC` 구형 `binary` subprotocol 제거 및 `rfb_ended` 전파 반영 | [회귀 테스트 #53270111640](https://github.com/mok9900/roblox/actions/runs/53270111640) |
+| HTTPS 릴레이 & Worker v17 | `093b0ca` Python 59/59 + Node 31/31 통과; Worker **v17**(`a0c216c1`) 무중단 배포 — 소유자 opt-in 공식 Studio MCP 전체 도구(`dev_allow_all_tools`, 최대 128도구/256KB 카탈로그), 60KB 초과 시 자동 청크 DO 저장(`development-state-v1:chunk:*`), 512KB 본문·결과 한도, 재시작 없는 실시간 권한 전환(`set_studio_access_mode`), `get_ci_status.access_mode` 추가. `#53270625706` 무중단 유지 검증 완료 | [회귀 테스트 #53280353102](https://github.com/mok9900/roblox/actions/runs/53280353102) |
 | Windows 준비 & TightVNC | `b91f52a` Python 201/201, Windows 7-job CI 통과(TightVNC 2.8.85 SHA-256·서명·`127.0.0.1` RFB 3.8 + VncAuth + 150ms 브라우저 오픈 대기·안전 RFB 로그·정리) | [Windows 7-job #53270556260](https://github.com/mok9900/roblox/actions/runs/53270556260) |
 | 라이브 무로그인 noVNC 릴레이 | GitHub 호스팅 `windows-2022`(`1920x1080`) → TightVNC → OIDC `/runner-vnc/open` → `VNC_RELAY_WS_CONNECTED` → 자동 정리(`PUBLIC_LOG_TOKEN_LEAK=False`) + Access `/auth/viewer` 브라우저 UI 로드 및 만료 자동 폐기 확인(`#52098213865`, `#52099968910`) | [RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132) |
 | 미확인 (남은 항목) | ① Worker v16 + `feature@b91f52a` 수정 후 실제 브라우저 noVNC 화면 렌더링·입력 및 CAPTCHA 직접 인증 후 자동화 재개(이번 실행은 Gmail 2FA로 자동 통과), ② OpenAI Tunnel `Roblox_Studio` 외부 UI 바인딩(HTTPS `rstest`로 대체 완료) | `#53270625706` 종료 후 필요 시 `vnc_smoke`로 브라우저 noVNC 화면 1회 검증; 다음 세션 기동 프리셋은 `docs/RECOVERY.md`에 정리 완료(쿠키/토큰 잡 간 내보내기 금지 유지) |

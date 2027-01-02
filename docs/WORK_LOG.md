@@ -2,6 +2,22 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/feature/studio-openai-tunnel-assisted/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2027-01-02 18:47 KST · Antigravity · 소유자 승인 공식 Studio MCP 전체 도구 opt-in, 청크 DO 스토리지 및 실시간 `read_only ↔ full` 모드 전환 구현·Worker v17 무중단 배포
+
+- 기준은 [main 093b0ca](https://github.com/mok9900/roblox/commit/093b0ca44762cbae706e97f55901daf65821ce21), [Windows 4e88ec4](https://github.com/mok9900/roblox/commit/4e88ec4), Worker **v17**(`a0c216c1-29b2-417d-a912-9b93581a7094`, 배포 `9f40a2f9-b372-450a-87a3-964b960cacb8`, 5개 모듈 SHA-256 검증·5개 바인딩 보존).
+- 변경 이유 및 범위(소유자의 전체 도구 허용 및 향후 무재시작 전환 요구 반영):
+  - `ci/https-mcp/studio_session.py`, `dev_runner.py`, `session_guard.py`, `bridge.py`, `runner.py`, `.github/workflows/roblox-workers-relay-dev.yml`:
+    - `dev_allow_all_tools` opt-in(기본값 `false` 유지) 시 공식 `mcp.bat`이 노출하는 전체 Studio MCP 도구(~50개: `multi_edit`, `save_place`, `start_stop_play`, `execute_luau`, `open_cloud_invoke`, `http_get`, `insert_asset`, `generate_*` 등)를 지정 클라우드 Place 및 단일 머신 `dev_hours=0`(~358분)에서 허용(롤링 핸드오프 자동 비활성화).
+    - `dev_allow_runtime_mode_switch`(기본 `true`) 시 향후 세션에서는 러너 재시작 없이 소유자 인증 `/mcp` 도구 `set_studio_access_mode`로 `read_only ↔ full` 실시간 전환 및 원자적 릴레이 재등록 지원.
+    - `Child.send` 도구 호출 타임아웃 45초, `runner.py`/`dev_runner.py`/`studio_session.py` 대용량 입출력(인자 256KB, 응답 480KB) 지원.
+  - `ci/https-mcp/development_broker.mjs`, `worker.mjs`:
+    - 50개 전체 도구 카탈로그(~112KB)가 Cloudflare Durable Object 단일 키 128KiB 제한을 넘지 않도록 60KB 초과 시 자동 청크 저장(`development-state-v1:chunk:*`, 기존 v1 스냅샷 완전 호환), 본문/결과 한도 512KB/500KB 확장, `get_ci_status.access_mode` 노출, 중단 전체 권한 세션 120초 자동 대체 지원.
+- 검증 결과:
+  - 로컬 및 GitHub Actions 회귀 CI [Run #53280353102](https://github.com/mok9900/roblox/actions/runs/53280353102) **PASS** (Python 59/59 + Node 31/31 — 50개 도구 청크 DO 복원 및 무재시작 실시간 모드 전환 포함).
+  - Worker v17 배포 직후 기존 활성 러너 [Run #53270625706](https://github.com/mok9900/roblox/actions/runs/53270625706) 무중단 확인(`get_ci_status`: `runner_active=true`, `access_mode="read_only"`, `verify_ci_studio`: `verified=true`).
+- 미확인 및 다음 행동:
+  - 현재 실행 중인 `#53270625706`은 메모리에서 이전 코드(`48f3b96`, `read_only` 고정)가 구동 중이므로 실제 클라우드 Place 전체 도구 활성화는 소유자 승인 후 `#53270625706`을 1회 재시작(`dev_allow_all_tools=true`)하여 적용·검증한다(이후 세션부터는 `set_studio_access_mode`로 재시작 없이 전환 가능).
+
 ## 2027-01-02 18:14 KST · Antigravity · 45분 경과 재검증(`Run #53270625706`) · Antigravity+ChatGPT 양쪽 동시 검증 완료 및 다음 세션 이어받기 준비
 
 - 기준은 [main 73498b9](https://github.com/mok9900/roblox/commit/73498b982a7311392b672c2b738ce9e4463a2cee)(ChatGPT `rstest` 실조회 검증 반영), [Windows 4e88ec4](https://github.com/mok9900/roblox/commit/4e88ec4), Worker v16(`0e56789d`).

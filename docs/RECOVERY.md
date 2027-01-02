@@ -19,15 +19,18 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
   - `dev_allow_local_edits`: `false`
   - `dev_session_id`: `""`, `dev_session_end`: `""`, `dev_hop`: `"0"`
   - `dev_smoke_universe`: `""`, `dev_smoke_place`: `""`
-- **Owner-Approved Cloud Place Read-Only Hold (`dev_hours=0` — Recommended Next-Session Preset):**
+- **Owner-Approved Cloud Place Full Official Studio MCP Access (`dev_hours=0`, `dev_allow_all_tools=true`):**
   - `windows_runner`: `windows-2022`
-  - `dev_hours`: `0` (single-machine budget ≈ 358 min; no automatic successor)
+  - `dev_hours`: `0` (single-machine budget ≈ 358 min; no automatic rolling handoff)
   - `dev_allow_local_edits`: `false`
-  - `dev_smoke_universe`: `10754452512`
-  - `dev_smoke_place`: `111509469183927` (owner-approved read-only target; `retire_prior_studios` automatically closes the bootstrap local Baseplate once the target Place Studio is verified `opened`)
+  - `dev_allow_all_tools`: `true` (exposes all ~50 official Roblox Studio MCP tools — including `multi_edit`, `save_place`, `start_stop_play`, `execute_luau`, `open_cloud_invoke`, `http_get`, `insert_asset`, `generate_*` — on the verified opened cloud Place)
+  - `dev_allow_runtime_mode_switch`: `true` (allows live `set_studio_access_mode` toggling between `read_only` and `full` via owner-authenticated `/mcp` without restarting the runner)
+  - `dev_smoke_universe`: `10754452512`, `dev_smoke_place`: `111509469183927`
   - `interactive_auth_on_challenge`: `true` (`interactive_auth_timeout_seconds`: `600`, `device_approval_wait_seconds`: `300`)
+- **Owner-Approved Cloud Place Read-Only Hold (`dev_hours=0` — Default Safe Preset):**
+  - Same as above with `dev_allow_all_tools`: `false` and `dev_allow_runtime_mode_switch`: `true` (can promote to `full` live via `set_studio_access_mode` without restarting the runner once on `main@093b0ca`+).
   - `resume_from_run_id`: previous completed Run ID (e.g. `53270625706`) for audit correlation only — **never exports or replays Roblox browser cookies/tokens across machines**.
-  - Wait until any prior active run is `completed` (and ≥ 120 seconds of relay silence if replacing a cancelled/stopped read-only run; Worker v16 automatically supersedes an abandoned read-only session after 120s silence).
+  - Wait until any prior active run is `completed` (and ≥ 120 seconds of relay silence if replacing a cancelled/stopped read-only or full-access run; Worker v17 automatically supersedes an abandoned session after 120s silence).
   - Note: GitHub-hosted runners have finite lifetimes; continuous unbounded execution is not guaranteed and service limits must never be circumvented.
 
 ## 2. Monitoring & Clean Shutdown
@@ -52,8 +55,8 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 ## 4. Infrastructure Rollback Procedures
 
 ### Cloudflare Worker (`roblox-mcp`)
-- Current deployed version (**v16**, 2027-01-02): `0e56789d-bdf4-4127-a2b1-22226600c363` (deployment `4722634e-a205-4571-ab8a-32af27cfd95b`, `main@48f3b96`) — adds multi-client FIFO request queue (`MAX_QUEUE=12` for simultaneous Antigravity + ChatGPT `rstest`), 120s abandoned read-only session supersession, MCP `2024-11-05` compat, flexible `call_studio_tool`, and noVNC WebSocket fixes (`wsProtocols` cleanup, pre-attach persist, stale disconnect guard, `rfb_ended`). Live verified on [Run `#53270625706`](https://github.com/mok9900/roblox/actions/runs/53270625706).
-- Verified rollback versions: **v15** `4f51baa2-d735-4969-87c8-95e6d12fa33d`, **v13** `e0309e14-208a-4b88-99cc-c39cd4f8dc17` (noVNC initial live smoke), **v11** `7888800e-c3e2-48c6-8c49-c78ba758c5d7` (pre-noVNC `statusResult`).
+- Current deployed version (**v17**, 2027-01-02): `a0c216c1-29b2-417d-a912-9b93581a7094` (deployment `9f40a2f9-b372-450a-87a3-964b960cacb8`, `main@093b0ca`, CI `#53280353102`) — adds owner opt-in full official Studio MCP tool access (`allow_all_tools`, up to 128 tools / 256 KB catalog), automatic chunked Durable Object state storage (> 60 KB split across `development-state-v1:chunk:*`, backward-compatible with v1 snapshots), 512 KB register/result/MCP payload caps, live in-place mode switching (`set_studio_access_mode` / `mode_update`), and `access_mode` reporting in `get_ci_status`. Deployed with zero downtime while [Run `#53270625706`](https://github.com/mok9900/roblox/actions/runs/53270625706) remained active.
+- Verified rollback versions: **v16** `0e56789d-bdf4-4127-a2b1-22226600c363` (FIFO queue + 120s abandoned supersession + noVNC WS fixes), **v15** `4f51baa2-d735-4969-87c8-95e6d12fa33d`, **v13** `e0309e14-208a-4b88-99cc-c39cd4f8dc17` (noVNC initial live smoke), **v11** `7888800e-c3e2-48c6-8c49-c78ba758c5d7` (pre-noVNC `statusResult`).
 - Roll back via Cloudflare Workers Versions / Deployments API targeting any verified version at 100%, preserving all 5 bindings (`CF_ACCESS_ALLOWED_EMAIL`, `CF_ACCESS_AUD`, `CF_ACCESS_AUTH_AUD`, `CF_ACCESS_ISSUER`, `RELAY`).
 
 ### Cloudflare Access (`Roblox MCP private OAuth` & `Roblox MCP Direct Auth Viewer`)

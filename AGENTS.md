@@ -13,7 +13,7 @@
 - Studio는 GitHub 호스팅 Windows에서만 실행한다. 현재 경로는 `main`의 `roblox-workers-relay-dev.yml`과 HTTPS 릴레이다. `dev_hours=0`, `dev_allow_local_edits=false`로 한 머신에서 준비와 복구를 포함해 최대 358분을 쓴다. 취소와 종료 시각을 지키고 후속 머신을 자동으로 시작하지 않는다.
 - 인증이 필요한 실행을 중복 시작하지 않는다. CAPTCHA 자동 풀이·우회, 토큰/쿠키 복사, 공개 포트 개방, 비밀값 로깅은 절대 금지한다.
 - 소유자 직접 인증(noVNC): 2026-12-27 소유자 지시에 따라, Roblox 보안 챌린지(CAPTCHA/추가 인증)가 감지되면 GitHub 호스팅 Windows의 로컬 전용(`127.0.0.1` + 세션별 무작위 VNC 암호) TightVNC와 전용 Cloudflare Access 앱(`/auth/*`) + 세션별 256비트 임시 토큰(`vnc-v1` Durable Object)으로 임시 noVNC 뷰어를 열어 소유자가 브라우저에서 직접 공식 인증을 완료한다. 임시 URL은 소유자 인증된 `/mcp` 도구(`get_auth_viewer` / `get_ci_status`)로만 반환되며 공개 GitHub 로그에는 절대 출력되지 않는다. 인증 완료·취소·만료 즉시 토큰 폐기, WebSocket 종료, `tvnserver.exe` 종료 및 레지스트리 삭제 후 자동화가 재개된다.
-- 기본 검증 대상은 로컬 `ci_only_baseplate_test`다. 사용자가 지정한 Universe `10754452512` / Place `111509469183927`는 읽기 전용이며 수정·게시하지 않는다. 해당 실행과 시도가 일치하는 최신 `verified=true`, `source=official_studio_mcp`, `selected_place.status=opened`, 두 ID와 `read_only=true` 및 읽기 전용 조회 결과를 대조해야 대상 연결을 보고할 수 있다. CI 성공 또는 상태 신호만으로 연결을 선언하지 않는다.
+- 기본 검증 대상은 로컬 `ci_only_baseplate_test`다. 사용자가 지정한 Universe `10754452512` / Place `111509469183927`는 기본 읽기 전용이며, 소유자의 명시적 opt-in(`dev_allow_all_tools=true` 또는 소유자 인증 `/mcp` `set_studio_access_mode`의 `mode="full"`)이 있을 때만 공식 Studio MCP 전체 도구(편집·`execute_luau`·`save_place`·`open_cloud_invoke`·`http_get` 포함)를 허용한다. 해당 실행과 시도가 일치하는 최신 `verified=true`, `source=official_studio_mcp`, `selected_place.status=opened`, 두 ID 및 현재 `read_only` 상태와 실조회 결과를 대조해야 대상 연결을 보고할 수 있다. CI 성공 또는 상태 신호만으로 연결을 선언하지 않는다.
 
 ## 참고 문서
 
