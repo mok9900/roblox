@@ -101,7 +101,7 @@ function authPageHeaders(contentType,cache="no-store") {
     "Content-Security-Policy":`default-src 'self'; script-src 'self'; connect-src 'self' wss://${HOST}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'`,
   };
 }
-async function readBody(req) {
+async function readBody(req,maxBytes=65536) {
   if(!(req.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) throw Error("bad content type");
   const stream=req.body?.getReader();
   if(!stream) throw Error("empty body");
@@ -109,7 +109,7 @@ async function readBody(req) {
   while(true) {
     const {done,value}=await stream.read();if(done)break;
     total+=value.byteLength;
-    if(total>65536){await stream.cancel();throw Error("body too large");}
+    if(total>maxBytes){await stream.cancel();throw Error("body too large");}
     chunks.push(value);
   }
   const bytes=new Uint8Array(total);let offset=0;
@@ -126,7 +126,7 @@ export async function attachPlaceStatus(proof,catalog,dev){
   let base;
   try{base=JSON.parse(proof.content[0].text);}catch{return proof;}
   // A fresh cloud proof already includes the exact selected Place; no second RPC is necessary.
-  if(verifiedDevelopmentProof(base)&&base.selected_place)return proof;
+  if(verifiedDevelopmentProof(base,false,base?.read_only===false)&&base.selected_place)return proof;
   if(!validResult(base)||!base.verified||!catalog.some(t=>t.name==="get_open_place_status"))return proof;
   let selected={status:"unavailable"};
   try{
@@ -200,7 +200,7 @@ export async function statusResult(dev,verification=false,vnc=null){
 
 async function rpc(req,env) {
   let m;
-  try{m=await readBody(req);}catch{return json({error:"Invalid body"},400);}
+  try{m=await readBody(req,524288);}catch{return json({error:"Invalid body"},400);}
   if(!m||Array.isArray(m)||m.jsonrpc!=="2.0"||typeof m.method!=="string") return json({jsonrpc:"2.0",id:null,error:{code:-32600,message:"Invalid request"}});
   if(!Object.hasOwn(m,"id")) return new Response(null,{status:202});
   if(!["string","number"].includes(typeof m.id)&&m.id!==null) return json({error:"Invalid id"},400);
@@ -221,7 +221,7 @@ async function rpc(req,env) {
     if(d.ok){const c=await d.json();if(Array.isArray(c.tools))catalog=c.tools;}
   }catch{}
   const listTool={name:"list_studio_tools",description:"List the tools of the active verified Studio development session, including owner-selected place tools when available.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true}};
-  const callTool={name:"call_studio_tool",description:"Invoke a tool in the active verified catalog. Cloud places are read-only; local edits require explicit session opt-in. Requires the current Studio ID where applicable.",inputSchema:{type:"object",properties:{name:{type:"string"},arguments:{type:"object"}},required:["name","arguments"],additionalProperties:false}};
+  const callTool={name:"call_studio_tool",description:"Invoke a tool in the active verified catalog (read-only by default, or full official Studio MCP tools when authorized by the owner). Requires the current Studio ID where applicable.",inputSchema:{type:"object",properties:{name:{type:"string"},arguments:{type:"object"}},required:["name","arguments"],additionalProperties:false}};
   if(m.method==="tools/list")return ok({tools:[TOOL,listTool,callTool,STATUS_TOOL,AUTH_VIEWER_TOOL,...catalog]});
   if(m.method!=="tools/call")return err(-32601,"Method not found");
   if(p.name==="get_ci_status"){
@@ -359,7 +359,8 @@ export default {
     if(u.pathname==="/runner/probe"||u.pathname==="/runner/preflight"||u.pathname==="/development/preflight")return json({authenticated:true,owner_oauth_configured:accessConfigured(env),scope:u.pathname==="/runner/probe"?"github-hosted-readonly-probe":"github-hosted-readonly-live"});
     if(!accessConfigured(env))return json({error:"Owner OAuth not configured"},503);
     let body={};
-    if(development||u.pathname.endsWith("/result")){try{body=await readBody(req);}catch{return json({error:"Invalid result"},400);}}
+    const bodyLimit=(u.pathname==="/development/register"||u.pathname==="/development/result")?524288:65536;
+    if(development||u.pathname.endsWith("/result")){try{body=await readBody(req,bodyLimit);}catch{return json({error:"Invalid result"},400);}}
     const broker=env.RELAY.get(env.RELAY.idFromName(development?"development-v2":"single-ci"));
     return broker.fetch("https://relay.internal"+u.pathname,{method:"POST",headers:{"Content-Type":"application/json","X-Verified-Runner":id},body:JSON.stringify(body)});
   }

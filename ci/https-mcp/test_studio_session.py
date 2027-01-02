@@ -143,6 +143,31 @@ class PlaceOpeningTests(unittest.TestCase):
     def test_local_edit_sessions_cannot_open_cloud(self):
         with StudioSession(["stub"],child_factory=FakeChild,allow_local_edits=True,allow_place_open=True) as s:
             with self.assertRaises(ValueError):s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
+    def test_full_official_tools_opt_in_and_live_mode_switch_on_cloud_place(self):
+        launcher=Mock()
+        opener=PlaceOpener(launcher=launcher,root_lookup=lambda u:"222")
+        with StudioSession(["stub"],child_factory=FakeChild,allow_place_open=True,place_opener=opener,allow_all_tools=False,allow_mode_switch=True) as s:
+            s.invoke("open_studio_place",{"universe_id":"111","place_id":"222"})
+            s.child.records=[self.cloud()]
+            self.assertEqual(s.verify_development()["read_only"],True)
+            with self.assertRaises(ValueError):s.invoke("multi_edit",{"studio_id":"cloud-id"})
+            with self.assertRaises(ValueError):s.invoke("execute_luau",{"studio_id":"cloud-id"})
+            with self.assertRaises(ValueError):s.invoke("open_cloud_invoke",{"studio_id":"cloud-id"})
+            switched=s.invoke("set_studio_access_mode",{"mode":"full"})["structuredContent"]
+            self.assertEqual(switched["mode"],"full")
+            self.assertEqual(switched["read_only"],False)
+            self.assertEqual(s.verify_development()["read_only"],False)
+            names=[t["name"] for t in s.visible_catalog()]
+            for expected in ("multi_edit","execute_luau","open_cloud_invoke","unknown_future_tool","open_studio_place","get_open_place_status","set_studio_access_mode"):
+                self.assertIn(expected,names)
+            for name in ("multi_edit","execute_luau","open_cloud_invoke","unknown_future_tool"):
+                self.assertFalse(s.invoke(name,{"studio_id":"cloud-id"}).get("isError",False))
+            # Stale/wrong studio_id is still rejected in full mode when studio_id is passed.
+            with self.assertRaises(ValueError):s.invoke("execute_luau",{"studio_id":"wrong-id"})
+            # Switching back to read_only immediately re-locks cloud edits.
+            reverted=s.invoke("set_studio_access_mode",{"mode":"read_only"})["structuredContent"]
+            self.assertEqual(reverted["read_only"],True)
+            with self.assertRaises(ValueError):s.invoke("multi_edit",{"studio_id":"cloud-id"})
     def test_prior_studios_retire_once_on_verified_open_or_fallback(self):
         t=[10.0]
         prior={(101,1.0),(102,2.0)}

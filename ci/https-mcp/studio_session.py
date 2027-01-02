@@ -51,15 +51,38 @@ def official_argv():
         raise RuntimeError("official launcher missing")
     return ["cmd.exe","/d","/c","roblox-mcp-stdio.cmd"]
 
+MODE_TOOL={
+    "name":"set_studio_access_mode",
+    "description":"Owner-authenticated live switch between read_only and full official Studio MCP tool access on the active runner without restarting Studio.",
+    "inputSchema":{
+        "type":"object",
+        "properties":{"mode":{"type":"string","enum":["read_only","full"]}},
+        "required":["mode"],
+        "additionalProperties":False,
+    },
+    "annotations":{"readOnlyHint":False,"destructiveHint":False,"openWorldHint":False},
+}
+
 class StudioSession:
-    def __init__(self,argv=None,allow_local_edits=False,child_factory=Child,allow_place_open=False,place_opener=None):
+    def __init__(self,argv=None,allow_local_edits=False,child_factory=Child,allow_place_open=False,place_opener=None,allow_all_tools=False,allow_mode_switch=False):
         self.live=argv is None
         self.argv=official_argv() if self.live else argv
         self.child=None
         self.child_factory=child_factory
         self.catalog={}
-        self.opener=(place_opener or PlaceOpener()) if allow_place_open and not allow_local_edits else None
-        self.allowed=READ | (EDIT if allow_local_edits else frozenset())
+        self.allow_local_edits=bool(allow_local_edits)
+        self.allow_all_tools=bool(allow_all_tools)
+        self.allow_mode_switch=bool(allow_mode_switch)
+        self.opener=(place_opener or PlaceOpener()) if allow_place_open and (self.allow_all_tools or not self.allow_local_edits) else None
+        self.allowed=READ | (EDIT if self.allow_local_edits else frozenset())
+
+    def set_access_mode(self,mode):
+        if not self.allow_mode_switch:
+            raise ValueError("live mode switch not enabled")
+        if mode not in ("read_only","full"):
+            raise ValueError("invalid access mode")
+        self.allow_all_tools=(mode=="full")
+        return {"mode":mode,"read_only":not self.allow_all_tools,"catalog_size":len(self.visible_catalog())}
 
     def __enter__(self):
         try:
@@ -156,7 +179,7 @@ class StudioSession:
                             isinstance(item.get("text"),str) and item["text"].strip() for item in content):
                             return {"verified":True,"matching_local_fixtures":count,"source":"official_studio_mcp",
                                     "selected_place":{"status":"opened","universe_id":self.opener.target[0],
-                                                      "place_id":self.opener.target[1]},"read_only":True}
+                                                      "place_id":self.opener.target[1]},"read_only":not self.allow_all_tools}
                     except Exception:
                         pass
             if self.opener and self.opener.target:
@@ -181,15 +204,22 @@ class StudioSession:
         return cloud_root_from_response(result,universe)
 
     def visible_catalog(self):
-        tools=[self.catalog[name] for name in sorted(self.allowed & self.catalog.keys())]
+        names=sorted(self.catalog.keys()) if self.allow_all_tools else sorted(self.allowed & self.catalog.keys())
+        tools=[self.catalog[name] for name in names]
         if self.opener:tools.extend((OPEN_TOOL,STATUS_TOOL))
+        if self.allow_mode_switch:tools.append(MODE_TOOL)
         return tools
 
     def invoke(self,name,args):
         if not isinstance(args,dict):
             raise ValueError("invalid arguments")
-        if len(json.dumps(args,ensure_ascii=False).encode())>65536:
+        max_args=262144 if self.allow_all_tools else 65536
+        if len(json.dumps(args,ensure_ascii=False).encode())>max_args:
             raise ValueError("arguments too large")
+        if name=="set_studio_access_mode":
+            if set(args)!={"mode"}:raise ValueError("expected mode")
+            value=self.set_access_mode(args["mode"])
+            return {"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value}
         if name in ("open_studio_place","get_open_place_status"):
             if not self.opener:raise ValueError("place opening not enabled")
             if name=="get_open_place_status" and args:raise ValueError("unexpected arguments")
@@ -205,7 +235,7 @@ class StudioSession:
         return self._invoke_native(name,args)
 
     def _invoke_native(self,name,args,payload=None):
-        if name not in self.allowed or name not in self.catalog:
+        if name not in self.catalog or (not self.allow_all_tools and name not in self.allowed):
             raise ValueError("tool denied")
         attempts=3 if (payload is None and self.live) else 1
         records=[]
@@ -239,13 +269,22 @@ class StudioSession:
             if args:raise ValueError("unexpected arguments")
             data=[{k:r[k] for k in ("id","name","mode","state","persistedToCloud","placeId","universeId") if k in r} for r in records]
             return {"content":[{"type":"text","text":json.dumps({"studios":data})}],"structuredContent":{"studios":data}}
-        studio_id=args.get("studio_id")
-        if studio_id not in ids:
-            raise ValueError("wrong or stale studio ID")
-        target=records[ids.index(studio_id)]
-        if target.get("persistedToCloud") is True and name not in CLOUD_READ:
+        schema=self.catalog[name].get("inputSchema") or {}
+        props=schema.get("properties") if isinstance(schema.get("properties"),dict) else {}
+        needs_sid=(not self.allow_all_tools) or ("studio_id" in props) or ("studio_id" in args)
+        if needs_sid:
+            studio_id=args.get("studio_id")
+            if studio_id not in ids:
+                raise ValueError("wrong or stale studio ID")
+            target=records[ids.index(studio_id)]
+            if target.get("persistedToCloud") is True and not self.allow_all_tools and name not in CLOUD_READ:
+                raise ValueError("cloud target is read-only")
+        elif not self.allow_all_tools and any(r.get("persistedToCloud") is True for r in records) and name not in CLOUD_READ:
             raise ValueError("cloud target is read-only")
-        result=self.child.send("tools/call",{"name":name,"arguments":args})
+        try:
+            result=self.child.send("tools/call",{"name":name,"arguments":args},timeout=45)
+        except TypeError:
+            result=self.child.send("tools/call",{"name":name,"arguments":args})
         if not isinstance(result,dict):
             raise RuntimeError("invalid tool response")
         return result

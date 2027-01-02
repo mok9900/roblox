@@ -39,6 +39,14 @@ on:
         description: 'Allow local fixture edits; disables automatic handoff until checkpoint transfer exists'
         type: boolean
         default: false
+      dev_allow_all_tools:
+        description: 'Owner opt-in: allow all official Studio MCP tools (including edits, execute_luau, save_place, open_cloud_invoke, http_get) on verified local or cloud Place; disables rolling handoff'
+        type: boolean
+        default: false
+      dev_allow_runtime_mode_switch:
+        description: 'Allow owner-authenticated live switch (set_studio_access_mode) between read_only and full official Studio MCP access without restarting the runner'
+        type: boolean
+        default: true
       dev_session_id:
         description: 'Internal successor session ID; leave blank on first launch'
         type: string
@@ -165,6 +173,8 @@ jobs:
     env:
       RS_DEV_HOURS: ${{ inputs.dev_hours }}
       RS_DEV_ALLOW_EDITS: ${{ inputs.dev_allow_local_edits }}
+      RS_DEV_ALLOW_ALL_TOOLS: ${{ inputs.dev_allow_all_tools }}
+      RS_DEV_ALLOW_MODE_SWITCH: ${{ inputs.dev_allow_runtime_mode_switch }}
       RS_DEV_SESSION_ID: ${{ inputs.dev_session_id }}
       RS_DEV_SESSION_END: ${{ inputs.dev_session_end }}
       RS_DEV_HOP: ${{ inputs.dev_hop }}
@@ -291,7 +301,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python ci/https-mcp/dev_runner.py
-          if ($LASTEXITCODE -eq 23 -and $env:RS_DEV_HOURS -eq '0' -and $env:RS_DEV_ALLOW_EDITS -eq 'false') {
+          if ($LASTEXITCODE -eq 23 -and $env:RS_DEV_HOURS -eq '0' -and ($env:RS_DEV_ALLOW_EDITS -eq 'false' -or $env:RS_DEV_ALLOW_ALL_TOOLS -eq 'true')) {
             'recheck=yes' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             exit 0
           }

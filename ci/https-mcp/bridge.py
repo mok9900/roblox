@@ -45,7 +45,7 @@ class Child:
         except Exception:
             pass
 
-    def send(self, method, params=None, notification=False):
+    def send(self, method, params=None, notification=False, timeout=15):
         self.seq += 1
         request = {"jsonrpc":"2.0","method":method,"params":params or {}}
         if not notification:
@@ -54,7 +54,7 @@ class Child:
         self.proc.stdin.flush()
         if notification:
             return None
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + max(1, timeout)
         while time.monotonic() < deadline:
             item = self.responses.get(timeout=max(0.01, deadline - time.monotonic()))
             if not isinstance(item, dict) or item.get("id") != self.seq:

@@ -20,10 +20,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 OPENER = urllib.request.build_opener(NoRedirect())
 
-def read_json(req):
+def read_json(req, max_bytes=65536):
     with OPENER.open(req, timeout=25) as res:
-        raw = res.read(65537)
-        if len(raw) > 65536:
+        raw = res.read(max_bytes + 1)
+        if len(raw) > max_bytes:
             raise ValueError("response too large")
         value = json.loads(raw)
         if not isinstance(value, dict):
@@ -70,7 +70,7 @@ class Runner:
         data = json.dumps(payload or {},separators=(",",":")).encode()
         req = urllib.request.Request(BASE+path,data=data,method="POST",headers={"Authorization":"Bearer "+self.get_token(),"Content-Type":"application/json","Accept":"application/json","User-Agent":"roblox-mcp-relay/0.1"})
         try:
-            return read_json(req)
+            return read_json(req, max_bytes=524288 if path == "/development/poll" else 65536)
         except urllib.error.HTTPError as exc:
             print(f"WORKERS_RELAY_HTTP={exc.code} path={path}",flush=True)
             if exc.code in (408,429,500,502,503,504):

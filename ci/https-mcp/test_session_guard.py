@@ -25,6 +25,14 @@ class GuardTests(unittest.TestCase):
                     sg.checkpoint(path,p,t,key,True)
             with self.assertRaises(FileExistsError):
                 sg.checkpoint(path,plan,target,"111:1:job")
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"relay-full.json"
+            full_plan=dict(session_id=str(uuid.uuid4()),hours=0,allow_edits=True,allow_all_tools=True,hop=0,deadline=12345)
+            target={"universe_id":"111","place_id":"222"}
+            sg.checkpoint(path,full_plan,target,"111:1:job")
+            resumed=dict(full_plan,session_id=str(uuid.uuid4()))
+            sg.checkpoint(path,resumed,target,"111:1:job",True)
+            self.assertEqual(resumed["session_id"],full_plan["session_id"])
 
     def run_checks(self, states, observed="unknown", reset_ok=False, resumed=False):
         s=Mock()

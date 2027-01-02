@@ -20,9 +20,12 @@ def hosted_job():
 
 def checkpoint(path, plan, target, job, resume=False):
     """Store only the non-authenticating broker ID and exact job parameters."""
-    if plan["hours"] != 0 or plan["allow_edits"] or plan["hop"] != 0:
+    allow_all = plan.get("allow_all_tools") is True
+    if plan["hours"] != 0 or (plan["allow_edits"] and not allow_all) or plan["hop"] != 0:
         raise ValueError("not a single-machine read-only plan")
     bound = dict(job=job, deadline=plan["deadline"], target=target)
+    if allow_all:
+        bound["allow_all_tools"] = True
     if resume:
         saved = json.loads(path.read_text(encoding="utf-8"))
         sid = saved.pop("session_id")

@@ -383,3 +383,55 @@ test("abandoned read-only session can be superseded by a fresh runner after 120s
   t2=200000;
   assert.equal(eb.register("400:1",{...reg,session_id:nextSid,session_end:7400000,deadline:3800000}).status,409);
 });
+
+class MapStorage {
+  constructor(initial=new Map()){this.map=new Map(initial);}
+  async get(key){const v=this.map.get(key);return v===undefined?undefined:structuredClone(v);}
+  async put(key,value){this.map.set(key,structuredClone(value));}
+  async delete(key){this.map.delete(key);}
+}
+
+test("full official 50-tool catalog persists across chunked DO storage, supports cloud edits, and live mode switch without restart",async()=>{
+  const storage=new MapStorage();
+  let t=1000;
+  const r=new DurableDevelopmentRelay(storage,{now:()=>t,requestTimeout:5000});
+  const cloudRead={verified:true,matching_local_fixtures:0,source:"official_studio_mcp",read_only:true,selected_place:{status:"opened",universe_id:"111",place_id:"222"}};
+  const cloudFull={...cloudRead,read_only:false};
+  const readCat=[...cat,{name:"set_studio_access_mode",inputSchema:{type:"object"}}];
+  const fullCat=[
+    ...readCat,
+    {name:"multi_edit",inputSchema:{type:"object"}},
+    {name:"execute_luau",inputSchema:{type:"object"}},
+    {name:"open_cloud_invoke",inputSchema:{type:"object"}},
+    {name:"http_get",inputSchema:{type:"object"}},
+    ...Array.from({length:48},(_,i)=>({name:`official_tool_${i}`,description:"x".repeat(2200),inputSchema:{type:"object",properties:{studio_id:{type:"string"}}}})),
+  ];
+  const initReg={session_id:sid,session_end:7201000,deadline:3601000,allow_edits:false,allow_mode_switch:true,proof:cloudRead,catalog:readCat};
+  assert.equal((await r.call("/development/register","100:1",initReg)).status,200);
+  assert.equal((await r.call("/development/status_get",null)).value.access_mode,"read_only");
+  assert.equal((await r.call("/development/request",null,{name:"execute_luau",arguments:{}})).status,403);
+  // Live hotfix mode switch on the SAME runner without restart (writes chunked DO state > 60KB).
+  const modeReq=r.call("/development/request",null,{name:"set_studio_access_mode",arguments:{mode:"full"}});
+  const modeJob=(await r.call("/development/poll","100:1",{session_id:sid})).value;
+  assert.equal(modeJob.action.name,"set_studio_access_mode");
+  const fullReg={...initReg,allow_edits:true,allow_all_tools:true,mode_update:true,proof:cloudFull,catalog:fullCat};
+  assert.equal((await r.call("/development/register","100:1",fullReg)).status,200);
+  assert.equal((await r.call("/development/result","100:1",{request_id:modeJob.request_id,generation:modeJob.generation,result:{content:[{type:"text",text:'{"mode":"full"}'}]}})).status,200);
+  assert.equal((await modeReq).status,200);
+  assert.equal(storage.map.get("development-state-v1").chunked,true);
+  assert.ok(storage.map.get("development-state-v1").count>=2);
+  // Simulate DO isolate eviction and verify full 55-tool catalog restores cleanly.
+  const restored=new DurableDevelopmentRelay(new MapStorage(storage.map),{now:()=>t,requestTimeout:5000});
+  const gotCat=(await restored.call("/development/catalog",null)).value.tools;
+  assert.equal(gotCat.length,fullCat.length);
+  assert.equal((await restored.call("/development/status_get",null)).value.access_mode,"full");
+  const luauReq=restored.call("/development/request",null,{name:"execute_luau",arguments:{studio_id:"cloud-id",code:"return 1+1"}});
+  const luauJob=(await restored.call("/development/poll","100:1",{session_id:sid})).value;
+  assert.equal(luauJob.action.name,"execute_luau");
+  assert.equal((await restored.call("/development/result","100:1",{request_id:luauJob.request_id,generation:luauJob.generation,result:{content:[{type:"text",text:"x".repeat(120000)}]}})).status,200);
+  assert.equal((await luauReq).value.result.content[0].text.length,120000);
+  // Abandoned full-access session can be cleanly superseded after 120s runner silence.
+  t=200000;
+  const nextSid="22345678-1234-4234-9234-123456789012";
+  assert.equal((await restored.call("/development/register","200:1",{...fullReg,session_id:nextSid,session_end:7400000,deadline:3800000,mode_update:false})).status,200);
+});

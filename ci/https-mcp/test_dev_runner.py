@@ -38,6 +38,18 @@ class DevRunnerTests(unittest.TestCase):
         self.assertIsNone(successor_payload(p))
         with self.assertRaises(ValueError):session_plan(4,p["session_id"],p["session_end"],1,True,2000)
 
+    def test_full_official_tools_single_machine_plan_and_cloud_smoke(self):
+        now=1000000
+        end=now+358*60000
+        p=session_plan(0,"",0,0,False,now,end,all_tools=True)
+        self.assertTrue(p["allow_edits"])
+        self.assertTrue(p["allow_all_tools"])
+        self.assertIsNone(successor_payload(p))
+        self.assertEqual(smoke_target("111","222",0,False,0,all_tools=True),{"universe_id":"111","place_id":"222"})
+        self.assertEqual(smoke_target("111","222",0,True,4,all_tools=True),{"universe_id":"111","place_id":"222"})
+        with self.assertRaises(ValueError):session_plan(24,"",0,0,False,now,all_tools=True)
+        with self.assertRaises(ValueError):smoke_target("111","222",1,False,0,all_tools=True)
+
     def test_result_fencing_and_no_retry(self):
         s=Mock()
         s.invoke.side_effect=RuntimeError("synthetic unknown outcome")

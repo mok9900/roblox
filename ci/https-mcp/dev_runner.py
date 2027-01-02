@@ -27,29 +27,35 @@ def now_ms():
 # six-hour clock after login. Reserve cleanup time before the hosted job limit.
 MAX_MACHINE_MS=358*60000
 
-def session_plan(hours,sid,end,hop,edits,now,machine_deadline=None):
+def session_plan(hours,sid,end,hop,edits,now,machine_deadline=None,all_tools=False):
+    all_tools=bool(all_tools)
     if hours==0:
-        if sid or end or hop!=0 or edits:
+        if sid or end or hop!=0 or (edits and not all_tools):
             raise ValueError("maximum machine mode requires one initial read-only runner")
         if type(machine_deadline) is not int or not now<machine_deadline<=now+MAX_MACHINE_MS:
             raise ValueError("invalid remaining machine budget")
-        return {"session_id":str(uuid.uuid4()),"session_end":machine_deadline,
-                "deadline":machine_deadline,"hop":0,"hours":0,"allow_edits":False}
+        plan={"session_id":str(uuid.uuid4()),"session_end":machine_deadline,
+              "deadline":machine_deadline,"hop":0,"hours":0,"allow_edits":all_tools}
+        if all_tools:plan["allow_all_tools"]=True
+        return plan
     if not 1<=hours<=24 or not 0<=hop<=MAX_HOP:
         raise ValueError("invalid development duration or hop")
-    if edits and hours>4:
+    eff_edits=bool(edits or all_tools)
+    if eff_edits and hours>4:
         raise ValueError("rolling edits require durable checkpoint transfer")
     if hop==0:
         if sid or end: raise ValueError("initial session has no predecessor")
         sid=str(uuid.uuid4())
         end=now+hours*3600000
-    elif not sid or str(uuid.UUID(sid))!=sid or not now<end<=now+hours*3600000 or edits:
+    elif not sid or str(uuid.UUID(sid))!=sid or not now<end<=now+hours*3600000 or eff_edits:
         raise ValueError("invalid or expired successor session")
-    return {"session_id":sid,"session_end":end,"deadline":min(end,now+RUN_MS),
-            "hop":hop,"hours":hours,"allow_edits":edits}
+    plan={"session_id":sid,"session_end":end,"deadline":min(end,now+RUN_MS),
+          "hop":hop,"hours":hours,"allow_edits":eff_edits}
+    if all_tools:plan["allow_all_tools"]=True
+    return plan
 
 def successor_payload(plan):
-    if plan["allow_edits"] or plan["hop"]>=MAX_HOP or plan["deadline"]>=plan["session_end"]:
+    if plan["allow_edits"] or plan.get("allow_all_tools") or plan["hop"]>=MAX_HOP or plan["deadline"]>=plan["session_end"]:
         return None
     return {"ref":"main","inputs":{"windows_runner":"windows-2022","dev_hours":str(plan["hours"]),
         "dev_session_id":plan["session_id"],"dev_session_end":str(plan["session_end"]),
@@ -83,15 +89,19 @@ def execute(job,session):
             result={"content":[{"type":"text","text":json.dumps(proof)}],"isError":not proof["verified"]}
         else:
             result=session.invoke(a["name"],a["arguments"])
-        if not isinstance(result,dict) or not isinstance(result.get("content"),list) or len(json.dumps(result,ensure_ascii=False).encode())>59000:
+        max_result=480000 if getattr(session,"allow_all_tools",False) is True else 59000
+        if not isinstance(result,dict) or not isinstance(result.get("content"),list) or len(json.dumps(result,ensure_ascii=False).encode())>max_result:
             result=mcp_error("Result exceeds supported size or format; outcome may be unknown.")
     except Exception:
         result=mcp_error("Official Studio request failed or target unavailable. Do not replay edits automatically.")
     return {"request_id":rid,"generation":job["generation"],"result":result}
 
-def smoke_target(universe,place,hop,edits,hours):
+def smoke_target(universe,place,hop,edits,hours,all_tools=False):
     if not universe and not place:return None
-    if not universe or hop!=0 or edits or hours not in (0,1):
+    if all_tools:
+        if not universe or hop!=0 or hours not in (0,1,2,3,4):
+            raise ValueError("place smoke requires initial single-machine or bounded mode")
+    elif not universe or hop!=0 or edits or hours not in (0,1):
         raise ValueError("place smoke requires initial read-only single-machine or one-hour mode")
     target={"universe_id":exact_id(universe)}
     if place:target["place_id"]=exact_id(place)
@@ -142,15 +152,22 @@ def main():
     end=int(os.environ.get("RS_DEV_SESSION_END","") or 0)
     hop=int(os.environ.get("RS_DEV_HOP","") or 0)
     edits=os.environ.get("RS_DEV_ALLOW_EDITS","false").lower()=="true"
+    all_tools=os.environ.get("RS_DEV_ALLOW_ALL_TOOLS","false").lower()=="true"
+    mode_switch=os.environ.get("RS_DEV_ALLOW_MODE_SWITCH","false").lower()=="true"
+    if mode_switch and (hop!=0 or hours not in (0,1,2,3,4) or (edits and not all_tools)):
+        mode_switch=False
     machine_deadline=int(os.environ["RS_MACHINE_DEADLINE_MS"]) if hours==0 else None
-    session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline)
-    target=smoke_target(os.environ.get("RS_DEV_SMOKE_UNIVERSE",""),os.environ.get("RS_DEV_SMOKE_PLACE",""),hop,edits,hours)
+    session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline,all_tools=all_tools)
+    target=smoke_target(os.environ.get("RS_DEV_SMOKE_UNIVERSE",""),os.environ.get("RS_DEV_SMOKE_PLACE",""),hop,edits,hours,all_tools=all_tools)
     if not hosted_job() or (args.resume and hours!=0):
         raise RuntimeError("invalid hosted runner or resume mode")
     if args.validate_only:return
     client=Runner()
     report_status("verifying_studio_mcp",client=client)
-    with StudioSession(allow_local_edits=edits,allow_place_open=not edits) as session:
+    session_kwargs={"allow_local_edits":edits,"allow_place_open":(all_tools or not edits)}
+    if all_tools:session_kwargs["allow_all_tools"]=True
+    if mode_switch:session_kwargs["allow_mode_switch"]=True
+    with StudioSession(**session_kwargs) as session:
         proof=session.verify(startup_wait=60)
         if not proof["verified"]:raise RuntimeError("official fixture unavailable")
         session.invoke("list_roblox_studios",{})
@@ -163,18 +180,23 @@ def main():
                 print("RS_DEVELOPMENT_NO_VERIFIED_TARGET",flush=True)
                 raise RuntimeError("no verified target after place smoke")
             selected=proof.get("selected_place") or {}
-            if (proof.get("read_only") is not True or selected.get("status")!="opened"
+            expected_read_only=not all_tools
+            if (proof.get("read_only") is not expected_read_only or selected.get("status")!="opened"
                     or any(selected.get(k)!=v for k,v in target.items())):
                 print("RS_DEVELOPMENT_SELECTED_PLACE_NO_LONGER_VERIFIED",flush=True)
                 raise RuntimeError("selected place disappeared after smoke")
             if proof.get("selected_place"):
-                print("RS_DEVELOPMENT_CLOUD_READ_PROOF_VERIFIED",flush=True)
-        plan=session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline)
+                print("RS_DEVELOPMENT_CLOUD_FULL_PROOF_VERIFIED" if all_tools else "RS_DEVELOPMENT_CLOUD_READ_PROOF_VERIFIED",flush=True)
+        plan=session_plan(hours,sid,end,hop,edits,now_ms(),machine_deadline,all_tools=all_tools)
         monitor=None
         if hours==0:
             bind_job(plan,target,args.resume)
             monitor=Monitor(resume=args.resume)
         registration={k:plan[k] for k in ("session_id","session_end","deadline","allow_edits")}
+        if getattr(session,"allow_all_tools",False) is True:
+            registration["allow_all_tools"]=True
+        if getattr(session,"allow_mode_switch",False) is True:
+            registration["allow_mode_switch"]=True
         registration.update(proof=proof,catalog=session.visible_catalog())
         if client.post("/development/register",registration).get("registered") is not True:
             raise RuntimeError("development registration failed")
@@ -194,7 +216,18 @@ def main():
                 if role not in ("active","standby"):raise RuntimeError("invalid role")
                 if job.get("request_id") is not None:
                     if role!="active":raise RuntimeError("standby received work")
+                    prev_all=getattr(session,"allow_all_tools",False) is True
                     result=execute(job,session)
+                    if job.get("action",{}).get("name")=="set_studio_access_mode" and not result["result"].get("isError"):
+                        now_all=getattr(session,"allow_all_tools",False) is True
+                        updated=dict(registration,allow_edits=bool(edits or now_all),allow_all_tools=now_all,mode_update=True,catalog=session.visible_catalog(),proof=session.verify_development())
+                        if updated["proof"].get("verified") is True and client.post("/development/register",updated).get("registered") is True:
+                            registration.clear()
+                            registration.update(updated)
+                            print(f"RS_DEVELOPMENT_MODE_UPDATED allow_all_tools={now_all} catalog_size={len(registration['catalog'])}",flush=True)
+                        else:
+                            if hasattr(session,"allow_all_tools"):session.allow_all_tools=prev_all
+                            result["result"]=mcp_error("Live access mode switch failed to sync with relay; previous mode preserved.")
                     if client.post("/development/result",result).get("accepted") is not True:
                         raise RuntimeError("result not accepted")
                     print("RS_DEVELOPMENT_RESULT_ACCEPTED",flush=True)
@@ -212,6 +245,10 @@ def main():
                         report_status("blocked",signals=["recheck_"+observation],client=client)
                         raise SystemExit("RS_RECHECK_STOPPED")
                     if observation=="reconnected":
+                        now_all=getattr(session,"allow_all_tools",False) is True
+                        registration["allow_edits"]=bool(edits or now_all)
+                        if now_all:registration["allow_all_tools"]=True
+                        elif "allow_all_tools" in registration:registration["allow_all_tools"]=False
                         registration["catalog"]=session.visible_catalog()
                         registration["proof"]=session.verify_development()
                         if registration["proof"].get("verified") is True:
