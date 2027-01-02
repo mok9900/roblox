@@ -2,6 +2,13 @@
 
 최신 항목을 위에 추가한다. [진행 상황](https://github.com/mok9900/roblox/blob/main/docs/TASK_STATE.md) · [다른 브랜치](https://github.com/mok9900/roblox/blob/main/docs/WORK_LOG.md) · [작성 지침](../AGENTS.md)
 
+## 2027-01-02 17:26 KST · Antigravity · `vnc_session.py` RFB 핸드셰이크 대기·로그·종료 신호 보강 (`b91f52a`)
+
+- 기준은 [8ba4e04](https://github.com/mok9900/roblox/commit/8ba4e0417ce47c99c47c08f8f846d3317674d17e)다.
+- 변경 이유: `Run #52099968910` 라이브 noVNC 접속 로그 분석에서 `VNC_VIEWER_ATTACHED` 직후 브라우저 WebSocket `101`/`onopen`과 RFB 배너 송신 간 경합 및 조용한 예외 종료 가능성을 확인했다.
+- 변경 파일(`ci/assisted/vnc_session.py`): `bridge_rfb_stream` 시작 시 0.15초 대기 추가, 무비밀 상태 로그(`VNC_RFB_HANDSHAKE_STARTED`, `VNC_RFB_HANDSHAKE_VERIFIED`, `VNC_RFB_STREAM_ENDED`) 추가, 비정상 종료 시 릴레이에 `{"type":"rfb_ended"}` 제어 신호 전송.
+- 검증 결과: 로컬 Python 201/201 통과 및 원격 [Windows 7-job CI #53270556260](https://github.com/mok9900/roblox/actions/runs/53270556260) 7/7 통과. 이어진 실전 [Run #53270625706](https://github.com/mok9900/roblox/actions/runs/53270625706)는 Gmail 2FA로 자동 통과해 단일 Studio 지정 Place(`10754452512`/`111509469183927`) 활성 유지 중.
+
 ## 2026-12-27 18:18 KST · Antigravity · Windows 로컬 전용 TightVNC 및 직접 인증 자동 재개 구현
 
 - 기준은 [4adde85](https://github.com/mok9900/roblox/commit/4adde857184939a9c18723d193225b1523bcb132)다.
