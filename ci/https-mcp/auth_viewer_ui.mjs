@@ -187,6 +187,7 @@ function connectRfb() {
     rfb = client;
 
     client.addEventListener("connect", () => {
+      if (rfb !== client) return;
       vncState = "connected";
       reconnectAttempts = 0;
       hideOverlay();
@@ -196,7 +197,9 @@ function connectRfb() {
     });
 
     client.addEventListener("disconnect", ev => {
-      if (rfb === client) rfb = null;
+      if (rfb !== client) return;
+      const wasConnected = vncState === "connected";
+      rfb = null;
       const clean = !!(ev && ev.detail && ev.detail.clean);
       vncState = "disconnected";
       if (!sessionActive) {
@@ -204,7 +207,10 @@ function connectRfb() {
         return;
       }
       el("st-conn").textContent = clean ? "연결 종료됨" : "연결 끊김 (재연결 대기)";
-      showOverlay("원격 연결이 끊겼습니다", "네트워크 일시 장애이거나 러너가 인증을 마무리하는 중일 수 있습니다. 잠시 후 자동 재연결을 시도합니다.");
+      showOverlay(
+        wasConnected ? "원격 연결이 끊겼습니다" : "원격 화면 핸드셰이크 재시도 중…",
+        "네트워크 일시 장애이거나 러너가 인증을 마무리하는 중일 수 있습니다. 잠시 후 자동 재연결을 시도합니다."
+      );
       if (reconnectAttempts < 6) {
         reconnectAttempts++;
         const delay = Math.min(8000, 1500 * reconnectAttempts);
@@ -212,10 +218,12 @@ function connectRfb() {
       }
     });
 
-    client.addEventListener("securityfailure", () => {
-      if (rfb === client) rfb = null;
+    client.addEventListener("securityfailure", ev => {
+      if (rfb !== client) return;
+      rfb = null;
       vncState = "error";
-      setBanner("원격 VNC 보안 핸드셰이크 오류가 발생했습니다. 화면 재연결을 누르거나 세션을 종료 후 다시 시작해 주세요.", "err");
+      const reason = ev && ev.detail && ev.detail.reason ? " (" + ev.detail.reason + ")" : "";
+      setBanner("원격 VNC 보안 핸드셰이크 오류가 발생했습니다" + reason + ". 화면 재연결을 누르거나 세션을 종료 후 다시 시작해 주세요.", "err");
       showOverlay("VNC 보안 오류", "로컬 VNC 핸드셰이크가 실패했습니다. 재연결 버튼을 누르거나 GitHub Actions 상태를 확인하세요.");
     });
   } catch {

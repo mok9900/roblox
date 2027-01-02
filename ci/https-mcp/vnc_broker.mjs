@@ -381,6 +381,9 @@ export class VncSessionBroker {
         try {
           const msg = JSON.parse(ev.data);
           if (msg && msg.type === "ping") sendJson(ws, { type: "pong" });
+          else if (msg && msg.type === "rfb_ended" && this.viewerWs && this.viewerWs.readyState === 1) {
+            safeCloseWs(this.viewerWs, 4010, "RFB stream ended");
+          }
         } catch {}
         return;
       }
