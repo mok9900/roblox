@@ -197,6 +197,15 @@ class PlaceOpeningTests(unittest.TestCase):
                 self.assertFalse(out.get("isError",False))
                 self.assertEqual(s.snapshot.call_count,2)
                 sleep.assert_called_once_with(1.5)
+    def test_live_session_survives_multi_poll_bootstrap_slot_alternation(self):
+        with unittest.mock.patch("studio_session.time.sleep") as sleep:
+            with StudioSession(["stub"],child_factory=FakeChild) as s:
+                s.live=True
+                start_page={"studios":[{"id":"launcher-id","name":"StartPage","mode":"StartPage","state":"idle"}]}
+                s.snapshot=Mock(side_effect=[start_page]*5+[{"studios":[record()]}])
+                res=s.invoke("list_roblox_studios",{})["structuredContent"]["studios"]
+                self.assertEqual([r["id"] for r in res],["local-fixture-id"])
+                self.assertEqual(sleep.call_count,5)
 
 class OfficialInstallPathTests(unittest.TestCase):
     def test_per_user_and_machine_roots(self):

@@ -170,7 +170,6 @@ def main():
     with StudioSession(**session_kwargs) as session:
         proof=session.verify(startup_wait=60)
         if not proof["verified"]:raise RuntimeError("official fixture unavailable")
-        session.invoke("list_roblox_studios",{})
         if target:
             report_status("opening_place",client=client)
             outcome=smoke_place(session,target)

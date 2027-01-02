@@ -223,13 +223,20 @@ class StudioSession:
         if name in ("open_studio_place","get_open_place_status"):
             if not self.opener:raise ValueError("place opening not enabled")
             if name=="get_open_place_status" and args:raise ValueError("unexpected arguments")
-            try:
-                payload=self.snapshot()
-            except RuntimeError:
-                if name=="get_open_place_status" and self.live and self.opener.target is not None and not self.opener.launch_failed and self.opener.now()-self.opener.started<90:
-                    payload={}
-                else:
-                    raise
+            payload={}
+            snap_attempts=3 if (name=="open_studio_place" and self.live) else 1
+            for attempt in range(snap_attempts):
+                try:
+                    payload=self.snapshot()
+                    break
+                except RuntimeError:
+                    if attempt+1<snap_attempts:
+                        time.sleep(1.5)
+                        continue
+                    if name=="get_open_place_status" and self.live and self.opener.target is not None and not self.opener.launch_failed and self.opener.now()-self.opener.started<90:
+                        payload={}
+                    else:
+                        raise
             value=self.opener.open(args,payload,root_lookup=(lambda u:self.resolve_root(u,payload)) if self.live else None) if name=="open_studio_place" else self.opener.status(payload)
             return {"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value}
         return self._invoke_native(name,args)
@@ -237,7 +244,7 @@ class StudioSession:
     def _invoke_native(self,name,args,payload=None):
         if name not in self.catalog or (not self.allow_all_tools and name not in self.allowed):
             raise ValueError("tool denied")
-        attempts=3 if (payload is None and self.live) else 1
+        attempts=12 if (payload is None and self.live) else 1
         records=[]
         for attempt in range(attempts):
             try:
