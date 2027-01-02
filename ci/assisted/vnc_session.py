@@ -189,7 +189,13 @@ async def bridge_rfb_stream(
     stop_viewer: asyncio.Event,
 ) -> None:
     """Connect to local TightVNC, satisfy VncAuth transparently, and pump binary RFB."""
+    # Allow browser 101 Switching Protocols + WebSocket.onopen to finish before first RFB bytes.
+    await asyncio.sleep(0.15)
+    if stop_viewer.is_set():
+        return
+    print("VNC_RFB_HANDSHAKE_STARTED", flush=True)
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    end_reason = "eof"
     try:
         # 1. Server -> Client: RFB version banner
         srv_ver = await asyncio.wait_for(_read_exact_async(reader, 12), timeout=10.0)
@@ -240,6 +246,7 @@ async def bridge_rfb_stream(
         await ws.send(sec_result)
         if struct.unpack(">I", sec_result)[0] != 0:
             raise RuntimeError("RFB_LOCAL_AUTH_REJECTED")
+        print("VNC_RFB_HANDSHAKE_VERIFIED", flush=True)
 
         # Flush any buffered client bytes (e.g. ClientInit sent eagerly)
         if client_buf:
@@ -275,9 +282,23 @@ async def bridge_rfb_stream(
         for task in done:
             try:
                 task.result()
-            except (asyncio.CancelledError, Exception):
-                pass
+            except asyncio.CancelledError:
+                end_reason = "cancelled"
+            except Exception as exc:
+                end_reason = type(exc).__name__
+    except asyncio.CancelledError:
+        end_reason = "cancelled"
+        raise
+    except Exception as exc:
+        end_reason = type(exc).__name__
+        print(f"VNC_RFB_HANDSHAKE_ERROR: err={end_reason}", flush=True)
     finally:
+        print(f"VNC_RFB_STREAM_ENDED: reason={end_reason}", flush=True)
+        if not stop_viewer.is_set():
+            try:
+                await ws.send(json.dumps({"type": "rfb_ended"}))
+            except Exception:
+                pass
         try:
             writer.close()
             await writer.wait_closed()
