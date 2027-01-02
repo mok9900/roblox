@@ -19,9 +19,15 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
   - `dev_allow_local_edits`: `false`
   - `dev_session_id`: `""`, `dev_session_end`: `""`, `dev_hop`: `"0"`
   - `dev_smoke_universe`: `""`, `dev_smoke_place`: `""`
-- **Owner-Approved Cloud Place Read-Only Hold (`dev_hours=0`):**
-  - Set `dev_smoke_universe` and `dev_smoke_place` to numeric IDs explicitly approved by the owner.
-  - `dev_hours=0` uses the official 360-minute GitHub-hosted job ceiling minus a 2-minute cleanup reserve (`RS_MACHINE_DEADLINE_MS` ≈ 358 min) and does **not** dispatch an automatic successor.
+- **Owner-Approved Cloud Place Read-Only Hold (`dev_hours=0` — Recommended Next-Session Preset):**
+  - `windows_runner`: `windows-2022`
+  - `dev_hours`: `0` (single-machine budget ≈ 358 min; no automatic successor)
+  - `dev_allow_local_edits`: `false`
+  - `dev_smoke_universe`: `10754452512`
+  - `dev_smoke_place`: `111509469183927` (owner-approved read-only target; `retire_prior_studios` automatically closes the bootstrap local Baseplate once the target Place Studio is verified `opened`)
+  - `interactive_auth_on_challenge`: `true` (`interactive_auth_timeout_seconds`: `600`, `device_approval_wait_seconds`: `300`)
+  - `resume_from_run_id`: previous completed Run ID (e.g. `53270625706`) for audit correlation only — **never exports or replays Roblox browser cookies/tokens across machines**.
+  - Wait until any prior active run is `completed` (and ≥ 120 seconds of relay silence if replacing a cancelled/stopped read-only run; Worker v16 automatically supersedes an abandoned read-only session after 120s silence).
   - Note: GitHub-hosted runners have finite lifetimes; continuous unbounded execution is not guaranteed and service limits must never be circumvented.
 
 ## 2. Monitoring & Clean Shutdown
@@ -46,10 +52,9 @@ Use `.github/workflows/roblox-workers-relay-dev.yml` (`RS development session - 
 ## 4. Infrastructure Rollback Procedures
 
 ### Cloudflare Worker (`roblox-mcp`)
-- Current deployed version (**v13**, 2026-12-27): `e0309e14-208a-4b88-99cc-c39cd4f8dc17` (deployment `d91c9480-9e8c-4fdb-810b-3e7d5dcec472`, `main@6f095d0`) — adds dedicated `vnc-v1` DO WebSocket relay (`/auth/*`, `/runner-vnc/*`), SHA-256-pinned official `@novnc/novnc@1.7.0`, and static MCP tool `get_auth_viewer` with `CF_ACCESS_AUTH_AUD` binding. Verified via [RS noVNC smoke #52087866132](https://github.com/mok9900/roblox/actions/runs/52087866132).
-- Verified rollback version (**v11**, 2026-12-27): `7888800e-c3e2-48c6-8c49-c78ba758c5d7` (includes OIDC `POST /development/status` + `get_ci_status` + `statusResult`).
-- Earlier verified versions: v10 `d1f4700f-ba4b-4392-8a2e-df3103404577`, v9 `462074ad-1e5c-415b-a251-b1bc025aab8b`.
-- Roll back via Cloudflare Workers Versions / Deployments API targeting `7888800e-c3e2-48c6-8c49-c78ba758c5d7` at 100%, preserving all original bindings.
+- Current deployed version (**v16**, 2027-01-02): `0e56789d-bdf4-4127-a2b1-22226600c363` (deployment `4722634e-a205-4571-ab8a-32af27cfd95b`, `main@48f3b96`) — adds multi-client FIFO request queue (`MAX_QUEUE=12` for simultaneous Antigravity + ChatGPT `rstest`), 120s abandoned read-only session supersession, MCP `2024-11-05` compat, flexible `call_studio_tool`, and noVNC WebSocket fixes (`wsProtocols` cleanup, pre-attach persist, stale disconnect guard, `rfb_ended`). Live verified on [Run `#53270625706`](https://github.com/mok9900/roblox/actions/runs/53270625706).
+- Verified rollback versions: **v15** `4f51baa2-d735-4969-87c8-95e6d12fa33d`, **v13** `e0309e14-208a-4b88-99cc-c39cd4f8dc17` (noVNC initial live smoke), **v11** `7888800e-c3e2-48c6-8c49-c78ba758c5d7` (pre-noVNC `statusResult`).
+- Roll back via Cloudflare Workers Versions / Deployments API targeting any verified version at 100%, preserving all 5 bindings (`CF_ACCESS_ALLOWED_EMAIL`, `CF_ACCESS_AUD`, `CF_ACCESS_AUTH_AUD`, `CF_ACCESS_ISSUER`, `RELAY`).
 
 ### Cloudflare Access (`Roblox MCP private OAuth` & `Roblox MCP Direct Auth Viewer`)
 - Existing `/mcp` app (`Roblox MCP private OAuth`) remains untouched (backup `access_app_before.json` saved locally).
